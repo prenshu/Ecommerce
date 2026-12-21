@@ -17,6 +17,16 @@ class AdminShell extends StatefulWidget {
 
 class _AdminShellState extends State<AdminShell> {
   int _tabIndex = 0;
+  String _ordersFilter = 'All';
+  int _ordersFilterRequestId = 0;
+
+  void _goToOrders([String filter = 'All']) {
+    setState(() {
+      _ordersFilter = filter;
+      _ordersFilterRequestId++;
+      _tabIndex = 2;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -25,10 +35,14 @@ class _AdminShellState extends State<AdminShell> {
     final pages = [
       AdminDashboardScreen(
         onGoToProducts: () => setState(() => _tabIndex = 1),
-        onGoToOrders: () => setState(() => _tabIndex = 2),
+        onGoToOrders: () => _goToOrders('All'),
+        onGoToOrdersWithFilter: _goToOrders,
       ),
       const AdminProductsScreen(),
-      const AdminOrdersScreen(),
+      AdminOrdersScreen(
+        requestedFilter: _ordersFilter,
+        filterRequestId: _ordersFilterRequestId,
+      ),
       const AdminGrowthScreen(),
       const ProfileSettingsScreen(),
     ];

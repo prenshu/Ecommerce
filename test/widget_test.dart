@@ -597,4 +597,53 @@ void main() {
       expect(String.fromCharCodes(pdfBytes.take(5)), '%PDF-');
     },
   );
+
+  testWidgets(
+    'AdminDashboardScreen KPI cards are interactive and filter orders',
+    (tester) async {
+      final state = AppState(enableFirebase: false);
+      String? lastFilter;
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: state,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(StoreThemeStyle.softMinimalistClay, false),
+            home: Scaffold(
+              body: AdminDashboardScreen(
+                onGoToProducts: () {},
+                onGoToOrders: () => lastFilter = 'All',
+                onGoToOrdersWithFilter: (f) => lastFilter = f,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Tap Live Orders -> filters Active
+      await tester.tap(find.text('Live Orders'));
+      await tester.pump();
+      expect(lastFilter, 'Active');
+
+      // Tap Return Queue -> filters Returns
+      await tester.tap(find.text('Return Queue'));
+      await tester.pump();
+      expect(lastFilter, 'Returns');
+
+      // Tap Gross Revenue -> opens Revenue Breakdown sheet
+      await tester.tap(find.text('Gross Revenue'));
+      await tester.pumpAndSettle();
+      expect(find.text('Revenue Breakdown'), findsOneWidget);
+      expect(find.text('Avg Order Value'), findsOneWidget);
+      Navigator.of(tester.element(find.text('Revenue Breakdown'))).pop();
+      await tester.pumpAndSettle();
+
+      // Tap Catalog & Stock -> opens Stock Health sheet
+      await tester.tap(find.text('Catalog & Stock'));
+      await tester.pumpAndSettle();
+      expect(find.text('Catalog & Stock Health'), findsOneWidget);
+      expect(find.text('Manage Full Catalog'), findsOneWidget);
+    },
+  );
 }

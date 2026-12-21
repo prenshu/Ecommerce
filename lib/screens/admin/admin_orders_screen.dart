@@ -7,14 +7,35 @@ import '../../theme/app_theme.dart';
 import '../../widgets/common_widgets.dart';
 
 class AdminOrdersScreen extends StatefulWidget {
-  const AdminOrdersScreen({super.key});
+  const AdminOrdersScreen({
+    super.key,
+    this.requestedFilter = 'All',
+    this.filterRequestId = 0,
+  });
+
+  final String requestedFilter;
+  final int filterRequestId;
 
   @override
   State<AdminOrdersScreen> createState() => _AdminOrdersScreenState();
 }
 
 class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
-  String _filter = 'All';
+  late String _filter;
+
+  @override
+  void initState() {
+    super.initState();
+    _filter = widget.requestedFilter;
+  }
+
+  @override
+  void didUpdateWidget(covariant AdminOrdersScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.filterRequestId != oldWidget.filterRequestId) {
+      setState(() => _filter = widget.requestedFilter);
+    }
+  }
 
   Future<void> _openOrderEditor(
     BuildContext context,
