@@ -1543,15 +1543,9 @@ function doPost(e) {
 
     emitPushNotification(
       title: 'Order ${order.id} Confirmed!',
-      body: 'We’ve received your order and queued it for packing.',
+      body: 'We’ve received your order. Track updates from your Orders tab.',
       orderId: order.id,
     );
-
-    _liveTrackingTimers[order.id]?.cancel();
-    _liveTrackingTimers[order.id] = Timer(const Duration(seconds: 5), () {
-      _liveTrackingTimers.remove(order.id);
-      advanceOrderStatus(order.id, OrderStatus.packed);
-    });
 
     notifyListeners();
     return (order: order, error: null);
@@ -1561,6 +1555,9 @@ function doPost(e) {
     String orderId, [
     OrderStatus? targetStatus,
   ]) async {
+    // Only Admins may advance order fulfillment stages.
+    if (_currentUser?.isAdmin != true) return;
+
     final idx = _orders.indexWhere((o) => o.id == orderId);
     if (idx < 0) return;
     final current = _orders[idx];
@@ -2191,6 +2188,8 @@ function doPost(e) {
     String? estimatedDelivery,
     String? customNote,
   }) async {
+    if (_currentUser?.isAdmin != true) return;
+
     final idx = _orders.indexWhere((o) => o.id == orderId);
     if (idx < 0) return;
     final current = _orders[idx];
@@ -2208,8 +2207,14 @@ function doPost(e) {
       _ => current.returnRequest,
     };
 
+    int earnedPoints = current.pointsEarned;
+    if (status == OrderStatus.delivered && current.pointsEarned == 0) {
+      earnedPoints = current.total.floor().clamp(0, 100000);
+    }
+
     final updated = current.copyWith(
       status: status,
+      pointsEarned: earnedPoints,
       returnRequest: updatedReturn,
       trackingNumber: (trackingNumber != null && trackingNumber.trim().isNotEmpty)
           ? trackingNumber.trim()
@@ -2236,6 +2241,27 @@ function doPost(e) {
           .doc(updated.id)
           .set(updated.toMap(), SetOptions(merge: true))
           .catchError((_) {});
+    }
+    if (status == OrderStatus.delivered &&
+        current.pointsEarned == 0 &&
+        earnedPoints > 0) {
+      if (_currentUser?.uid == updated.userId) {
+        await updateUserProfile(
+          _currentUser!.copyWith(
+            rewardPoints: _currentUser!.rewardPoints + earnedPoints,
+          ),
+        );
+      } else if (_firebaseReady) {
+        unawaited(
+          FirebaseFirestore.instance
+              .collection('users')
+              .doc(updated.userId)
+              .set({
+                'rewardPoints': FieldValue.increment(earnedPoints),
+              }, SetOptions(merge: true))
+              .catchError((_) {}),
+        );
+      }
     }
     emitPushNotification(
       title: '${updated.id}: ${status.label}',

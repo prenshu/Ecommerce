@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -563,12 +564,6 @@ class _OrderTrackingCardState extends State<_OrderTrackingCard> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              if (canAdvance)
-                OutlinedButton.icon(
-                  onPressed: () => state.advanceOrderStatus(order.id),
-                  icon: const Icon(Icons.update_rounded, size: 17),
-                  label: const Text('Simulate Live Update'),
-                ),
               if (order.status == OrderStatus.placed ||
                   order.status == OrderStatus.packed)
                 OutlinedButton.icon(
@@ -634,27 +629,126 @@ class _OrderTrackingCardState extends State<_OrderTrackingCard> {
               OutlinedButton.icon(
                 onPressed: () async {
                   final messenger = ScaffoldMessenger.of(context);
+                  final navigator = Navigator.of(context);
+                  final currency = state.currentUser?.currency ?? 'USD';
+                  final storeName = state.storeName;
+                  final filename = 'SnapMart_Receipt_${order.id}.pdf';
                   try {
-                    final bytes = await buildOrderInvoicePdf(
-                      order,
-                      storeName: state.storeName,
-                    );
-                    await Printing.sharePdf(
-                      bytes: bytes,
-                      filename: 'SnapMart_Invoice_${order.id}.pdf',
-                    );
+                    if (kIsWeb) {
+                      final bytes = await buildOrderInvoicePdf(
+                        order,
+                        storeName: storeName,
+                        currency: currency,
+                      );
+                      await Printing.sharePdf(
+                        bytes: bytes,
+                        filename: filename,
+                      );
+                      messenger.showSnackBar(
+                        SnackBar(content: Text('Receipt $filename downloaded!')),
+                      );
+                    } else {
+                      await navigator.push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => _ReceiptPreviewScreen(
+                            order: order,
+                            storeName: storeName,
+                            currency: currency,
+                            filename: filename,
+                          ),
+                        ),
+                      );
+                    }
                   } catch (e) {
                     messenger.showSnackBar(
-                      SnackBar(content: Text('Could not export invoice: $e')),
+                      SnackBar(content: Text('Could not generate receipt: $e')),
                     );
                   }
                 },
-                icon: const Icon(Icons.picture_as_pdf_outlined, size: 17),
+                icon: const Icon(Icons.download_rounded, size: 17),
                 label: const Text('Download Receipt'),
               ),
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ReceiptPreviewScreen extends StatelessWidget {
+  const _ReceiptPreviewScreen({
+    required this.order,
+    required this.storeName,
+    required this.currency,
+    required this.filename,
+  });
+
+  final OrderModel order;
+  final String storeName;
+  final String currency;
+  final String filename;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Receipt • ${order.id}'),
+        actions: [
+          IconButton(
+            tooltip: 'Save as PDF',
+            icon: const Icon(Icons.download_rounded),
+            onPressed: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              try {
+                await Printing.layoutPdf(
+                  name: filename,
+                  onLayout: (_) => buildOrderInvoicePdf(
+                    order,
+                    storeName: storeName,
+                    currency: currency,
+                  ),
+                );
+              } catch (e) {
+                messenger.showSnackBar(
+                  SnackBar(content: Text('Could not save PDF: $e')),
+                );
+              }
+            },
+          ),
+          IconButton(
+            tooltip: 'Share PDF',
+            icon: const Icon(Icons.share_rounded),
+            onPressed: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              try {
+                final bytes = await buildOrderInvoicePdf(
+                  order,
+                  storeName: storeName,
+                  currency: currency,
+                );
+                await Printing.sharePdf(bytes: bytes, filename: filename);
+              } catch (e) {
+                messenger.showSnackBar(
+                  SnackBar(content: Text('Could not share PDF: $e')),
+                );
+              }
+            },
+          ),
+        ],
+      ),
+      body: PdfPreview(
+        build: (_) => buildOrderInvoicePdf(
+          order,
+          storeName: storeName,
+          currency: currency,
+        ),
+        pdfFileName: filename,
+        allowPrinting: true,
+        allowSharing: true,
+        canChangePageFormat: false,
+        canChangeOrientation: false,
+        canDebug: false,
       ),
     );
   }

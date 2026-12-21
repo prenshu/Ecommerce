@@ -199,11 +199,21 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
                     separatorBuilder: (_, _) => const SizedBox(height: 10),
                     itemBuilder: (_, i) {
                       final o = orders[i];
-                      final canAdvance =
-                          o.status == OrderStatus.placed ||
-                          o.status == OrderStatus.packed ||
-                          o.status == OrderStatus.shipped ||
-                          o.status == OrderStatus.outForDelivery;
+                      final nextStageLabel = switch (o.status) {
+                        OrderStatus.placed => 'Mark as Packed',
+                        OrderStatus.packed => 'Mark as Shipped',
+                        OrderStatus.shipped => 'Mark as Out for Delivery',
+                        OrderStatus.outForDelivery => 'Mark as Delivered',
+                        _ => null,
+                      };
+                      const trackingStages = [
+                        'Placed',
+                        'Packed',
+                        'Shipped',
+                        'Out for Delivery',
+                        'Delivered',
+                      ];
+                      final activeStep = o.status.trackingStepIndex;
 
                       return ThemeSurfaceCard(
                         padding: const EdgeInsets.all(14),
@@ -284,18 +294,67 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
                                 ),
                               ),
                             ],
+                            const SizedBox(height: 8),
+                            Row(
+                              children: List.generate(trackingStages.length, (s) {
+                                final done = s <= activeStep;
+                                return Expanded(
+                                  child: Column(
+                                    children: [
+                                      Container(
+                                        height: 4,
+                                        margin: EdgeInsets.only(
+                                          right: s < trackingStages.length - 1 ? 3 : 0,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: done
+                                              ? tokens.buyActionColor
+                                              : tokens.surfaceSubtle,
+                                          borderRadius: BorderRadius.circular(2),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        trackingStages[s],
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 8.5,
+                                          fontWeight: done
+                                              ? FontWeight.w800
+                                              : FontWeight.w500,
+                                          color: done
+                                              ? tokens.textPrimary
+                                              : tokens.textMuted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }),
+                            ),
                             const SizedBox(height: 10),
                             Wrap(
                               spacing: 8,
                               runSpacing: 8,
                               children: [
-                                if (canAdvance)
+                                if (nextStageLabel != null)
                                   BuyPrimaryButton(
-                                    label: 'Advance Stage',
+                                    label: nextStageLabel,
                                     icon: Icons.local_shipping_outlined,
                                     compact: true,
-                                    onPressed: () =>
-                                        state.advanceOrderStatus(o.id),
+                                    onPressed: () async {
+                                      final messenger =
+                                          ScaffoldMessenger.of(context);
+                                      await state.advanceOrderStatus(o.id);
+                                      messenger.showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            '${o.id}: $nextStageLabel complete!',
+                                          ),
+                                        ),
+                                      );
+                                    },
                                   ),
                                 OutlinedButton.icon(
                                   onPressed: () =>
