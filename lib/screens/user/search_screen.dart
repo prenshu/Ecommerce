@@ -10,7 +10,6 @@ import '../../theme/app_theme.dart';
 import '../../widgets/common_widgets.dart';
 import '../../widgets/motion_kit.dart';
 import 'product_detail_screen.dart';
-// hello
 
 enum ProductSortOption {
   relevance,
