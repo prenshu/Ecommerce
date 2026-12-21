@@ -1,0 +1,630 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+
+import '../../models/models.dart';
+import '../../services/app_state.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/common_widgets.dart';
+import '../../widgets/motion_kit.dart';
+import 'product_detail_screen.dart';
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({
+    super.key,
+    required this.onOpenSearch,
+    required this.onOpenCart,
+    required this.onOpenNotifications,
+    required this.onOpenSupport,
+  });
+
+  final void Function({bool startVoice, bool startImage}) onOpenSearch;
+  final VoidCallback onOpenCart;
+  final VoidCallback onOpenNotifications;
+  final VoidCallback onOpenSupport;
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  final _heroController = PageController(viewportFraction: 0.92);
+  int _heroPage = 0;
+  String _selectedCategory = 'All';
+
+  @override
+  void dispose() {
+    _heroController.dispose();
+    super.dispose();
+  }
+
+  void _openProduct(Product p) {
+    Navigator.of(context).push(
+      MotionRoute.slideFade(
+        ProductDetailScreen(product: p, heroPrefix: 'home'),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    final tokens = context.storeTokens;
+    final user = state.currentUser;
+    final width = MediaQuery.sizeOf(context).width;
+    final crossAxisCount = width > 1050 ? 4 : (width > 700 ? 3 : 2);
+
+    final activeCategory = state.categories.contains(_selectedCategory)
+        ? _selectedCategory
+        : 'All';
+
+    final filtered = activeCategory == 'All'
+        ? state.products
+        : state.products
+            .where((p) => p.category == activeCategory)
+            .toList();
+
+    final featured = state.products.where((p) => p.isFeatured).toList();
+    final customBanners = state.activeBanners;
+    final heroCount =
+        customBanners.isNotEmpty ? customBanners.length : featured.length;
+    final flashPromo = state.activeFlashPromo;
+
+    return CustomScrollView(
+      physics: const BouncingScrollPhysics(),
+      slivers: [
+        // Top Header
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: Row(
+              children: [
+                const SnapMartLogo(size: 40),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        state.storeName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.secondaryAccent,
+                        ),
+                      ),
+                      Text(
+                        'Hey, ${user?.name.split(' ').first ?? 'Shopper'}',
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w900,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                // Notifications bell
+                IconButton(
+                  tooltip: 'Order Notifications',
+                  onPressed: widget.onOpenNotifications,
+                  icon: AnimatedNumericBadge(
+                    count: state.unreadNotificationCount,
+                    badgeColor: const Color(0xFFEF4444),
+                    child: Icon(
+                      Icons.notifications_none_rounded,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                ),
+                // Live Cart bag icon with numeric badge
+                IconButton(
+                  tooltip: 'Shopping Bag',
+                  onPressed: widget.onOpenCart,
+                  icon: AnimatedNumericBadge(
+                    count: state.cartCount,
+                    child: Icon(
+                      Icons.shopping_bag_outlined,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        // Smart Search Bar Shortcut (Text + Voice + Image Search)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            child: GlassContainer(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              borderRadius: tokens.buttonRadius,
+              child: Row(
+                children: [
+                  Icon(Icons.search_rounded, color: tokens.textMuted),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => widget.onOpenSearch(),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Text(
+                          'Search products, brands, or tags...',
+                          style: TextStyle(
+                            color: tokens.textMuted,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Voice Search',
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(Icons.mic_none_rounded, color: tokens.textPrimary),
+                    onPressed: () => widget.onOpenSearch(startVoice: true),
+                  ),
+                  IconButton(
+                    tooltip: 'Visual Image Search',
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                      Icons.camera_alt_outlined,
+                      color: tokens.textPrimary,
+                    ),
+                    onPressed: () => widget.onOpenSearch(startImage: true),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+
+        // Hero Carousel (uses Admin CMS Banners when created, else featured items)
+        if (heroCount > 0)
+          SliverToBoxAdapter(
+            child: Column(
+              children: [
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 196,
+                  child: PageView.builder(
+                    controller: _heroController,
+                    itemCount: heroCount,
+                    onPageChanged: (i) => setState(() => _heroPage = i),
+                    itemBuilder: (_, i) {
+                      final isBanner = customBanners.isNotEmpty;
+                      final banner = isBanner ? customBanners[i] : null;
+                      final item = isBanner ? null : featured[i];
+
+                      return AnimatedBuilder(
+                        animation: _heroController,
+                        builder: (_, child) {
+                          double offset = 0;
+                          if (_heroController.hasClients &&
+                              _heroController.position.haveDimensions) {
+                            offset = (_heroController.page ?? _heroPage.toDouble()) - i;
+                          }
+                          final scale = (1 - offset.abs() * 0.06).clamp(0.92, 1.0);
+                          return Transform.scale(
+                            scale: scale,
+                            child: child,
+                          );
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 5),
+                          child: TactilePressWrapper(
+                            onTap: () {
+                              if (banner != null) {
+                                final linked = banner.targetProductId == null
+                                    ? null
+                                    : state.products
+                                          .where(
+                                            (p) => p.id == banner.targetProductId,
+                                          )
+                                          .firstOrNull;
+                                if (linked != null) {
+                                  _openProduct(linked);
+                                } else {
+                                  setState(
+                                    () => _selectedCategory =
+                                        banner.targetCategory,
+                                  );
+                                }
+                              } else if (item != null) {
+                                _openProduct(item);
+                              }
+                            },
+                            child: ThemeSurfaceCard(
+                              padding: const EdgeInsets.all(14),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    flex: 6,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 4,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: tokens.surfaceSubtle,
+                                            borderRadius: BorderRadius.circular(
+                                              20,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            banner != null
+                                                ? banner.badge
+                                                : 'FEATURED • ${item!.deliveryTag}',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w800,
+                                              color: tokens.textPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          banner != null
+                                              ? banner.title
+                                              : item!.name,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 16.5,
+                                            fontWeight: FontWeight.w900,
+                                            color: tokens.textPrimary,
+                                            height: 1.15,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          banner != null
+                                              ? banner.subtitle
+                                              : state.formatPrice(item!.price),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: banner != null ? 12.5 : 16,
+                                            fontWeight: FontWeight.w900,
+                                            color: tokens.secondaryAccent,
+                                          ),
+                                        ),
+                                        const Spacer(),
+                                        BuyPrimaryButton(
+                                          label: banner != null
+                                              ? 'Explore'
+                                              : 'Buy Now',
+                                          compact: true,
+                                          onPressed: () {
+                                            if (banner != null) {
+                                              setState(
+                                                () => _selectedCategory =
+                                                    banner.targetCategory,
+                                              );
+                                            } else if (item != null) {
+                                              state.addToCart(item);
+                                              widget.onOpenCart();
+                                            }
+                                          },
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    flex: 5,
+                                    child: SizedBox.expand(
+                                      child: banner != null
+                                          ? ClipRRect(
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                              child: Image.network(
+                                                banner.imageUrl,
+                                                fit: BoxFit.cover,
+                                                errorBuilder: (_, _, _) =>
+                                                    Container(
+                                                  color: tokens.productImageStage,
+                                                  child: const Icon(
+                                                    Icons.campaign_rounded,
+                                                    size: 40,
+                                                  ),
+                                                ),
+                                              ),
+                                            )
+                                          : ProductVisual(
+                                              product: item!,
+                                              borderRadius: 14,
+                                            ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: List.generate(
+                    heroCount,
+                    (i) => AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      width: _heroPage == i ? 20 : 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: _heroPage == i
+                            ? tokens.buyActionColor
+                            : tokens.textMuted.withValues(alpha: 0.3),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+        // Dynamic Flash Deal + Promo Code Glass Banner (from Admin Promos)
+        if (flashPromo != null)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+              child: GlassContainer(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(9),
+                      decoration: BoxDecoration(
+                        color: tokens.ratingBadgeColor.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        Icons.local_fire_department_rounded,
+                        color: tokens.ratingBadgeColor,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _PromoCountdownText(
+                            title: flashPromo.title,
+                            expiresAt: flashPromo.expiresAt,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: tokens.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            'Tap to copy ${flashPromo.code} for '
+                            '${flashPromo.discountType == PromoDiscountType.percent ? '${flashPromo.value.toStringAsFixed(0)}% off' : '${state.formatPrice(flashPromo.value)} off'}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: tokens.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    ActionChip(
+                      label: Text(
+                        flashPromo.code,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 11,
+                        ),
+                      ),
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: flashPromo.code));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Promo code ${flashPromo.code} copied!'),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+
+        // Category Filter Pills
+        SliverToBoxAdapter(
+          child: SizedBox(
+            height: 46,
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              scrollDirection: Axis.horizontal,
+              itemCount: state.categories.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (_, i) {
+                final cat = state.categories[i];
+                final selected = _selectedCategory == cat;
+                return ChoiceChip(
+                  label: Text(
+                    cat,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: selected
+                          ? tokens.buyActionForeground
+                          : tokens.textPrimary,
+                    ),
+                  ),
+                  selected: selected,
+                  selectedColor: tokens.buyActionColor,
+                  backgroundColor: tokens.surfaceCard,
+                  side: BorderSide(
+                    color: selected ? tokens.buyActionColor : tokens.borderColor,
+                    width: tokens.borderWidth,
+                  ),
+                  onSelected: (_) => setState(() => _selectedCategory = cat),
+                );
+              },
+            ),
+          ),
+        ),
+
+        // Section Heading
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+            child: Row(
+              children: [
+                const SnapMartLogo(size: 40),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _selectedCategory == 'All'
+                        ? 'Curated For You (${filtered.length})'
+                        : '$_selectedCategory (${filtered.length})',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w900,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        // Product Grid or Clean Empty Storefront
+        if (filtered.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 24, 24, 110),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.storefront_outlined,
+                      size: 56,
+                      color: tokens.textMuted,
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'No products available yet',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Products added by Admin will appear here live.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: tokens.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
+            sliver: SliverGrid(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: crossAxisCount,
+                mainAxisSpacing: 12,
+                crossAxisSpacing: 12,
+                childAspectRatio: 0.67,
+              ),
+              delegate: SliverChildBuilderDelegate(
+                (context, index) {
+                  final product = filtered[index];
+                  return StaggeredFadeSlide(
+                    index: index,
+                    child: ProductCard(
+                      product: product,
+                      heroPrefix: 'home',
+                      onTap: () => _openProduct(product),
+                    ),
+                  );
+                },
+                childCount: filtered.length,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Isolated 1-second ticker so countdown updates never rebuild the entire HomeScreen.
+class _PromoCountdownText extends StatefulWidget {
+  const _PromoCountdownText({
+    required this.title,
+    required this.expiresAt,
+    required this.style,
+  });
+
+  final String title;
+  final DateTime expiresAt;
+  final TextStyle style;
+
+  @override
+  State<_PromoCountdownText> createState() => _PromoCountdownTextState();
+}
+
+class _PromoCountdownTextState extends State<_PromoCountdownText> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    if (MotionConfig.infiniteAnimations) {
+      _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  String _formatDuration(Duration d) {
+    final h = d.inHours.toString().padLeft(2, '0');
+    final m = (d.inMinutes % 60).toString().padLeft(2, '0');
+    final s = (d.inSeconds % 60).toString().padLeft(2, '0');
+    return '$h:$m:$s';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final diff = widget.expiresAt.difference(DateTime.now());
+    final remaining = diff.isNegative ? Duration.zero : diff;
+    return Text(
+      '${widget.title} • Ends in ${_formatDuration(remaining)}',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: widget.style,
+    );
+  }
+}

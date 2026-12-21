@@ -1,0 +1,2897 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
+
+import '../firebase_options.dart';
+import '../models/models.dart';
+import '../theme/app_theme.dart';
+import 'catalog_50.dart';
+
+class AppState extends ChangeNotifier {
+  AppState({this.enableFirebase = true}) {
+    _init();
+  }
+
+  /// Default bootstrap invite code used only if `app_config/admin` document
+  /// in Cloud Firestore has not been created yet.
+  static const String defaultAdminInviteCode = 'SNAP-ADMIN-2026';
+
+  final bool enableFirebase;
+  final _uuid = const Uuid();
+  SharedPreferences? _prefs;
+  bool _firebaseReady = false;
+  bool _googleSignInInitialized = false;
+  bool _isBootstrapping = true;
+  int? _requestedUserTab;
+
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _productsSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _ordersSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _reviewsSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _promosSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _bannersSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _ticketsSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _chatsSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _usersSub;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _storeConfigSub;
+
+  // Theme & Store settings
+  StoreThemeStyle _themeStyle = StoreThemeStyle.softMinimalistClay;
+  bool _isDarkMode = false;
+  String _storeName = 'SnapMart';
+  double _taxRate = 0.08;
+  double _freeShippingThreshold = 75.0;
+  int _lowStockThreshold = 10;
+  String _adminInviteCode = defaultAdminInviteCode;
+  List<String> _customCategories = const [
+    'Tech & Gaming',
+    'Fashion',
+    'Beauty & Care',
+    'Organic & Grocery',
+    'Home & Living',
+    'Indie & Gifts',
+  ];
+  List<String> _customDeliveryTags = const [
+    '15 mins',
+    'Same Day',
+    'Express 1-Day',
+    '2-Day',
+  ];
+
+  // Authenticated User
+  AppUser? _currentUser;
+  List<AppUser> _allUsers = [];
+
+  // Catalog, Cart, Wishlist, Reviews, Orders, Promos, Banners
+  List<Product> _products = [];
+  List<ProductReview> _reviews = [];
+  List<CartItem> _cart = [];
+  final Set<String> _wishlistIds = {};
+  List<OrderModel> _orders = [];
+  List<PromoCodeModel> _promos = [];
+  List<HeroBannerModel> _banners = [];
+  List<String> _recentSearches = [];
+
+  // Notifications & Push Banner
+  final List<PushNotificationItem> _notifications = [];
+  PushNotificationItem? _activePushBanner;
+  Timer? _bannerTimer;
+  final Map<String, Timer> _liveTrackingTimers = {};
+
+  static const String defaultEmailOtpWebhookUrl =
+      'https://script.google.com/macros/s/AKfycbx_ZN9IvGfvbdyAXYMxTKercIZJInmvdFsCM0t5Sqi7tKHWHGIgyQZpnz50JYSgDydF/exec';
+
+  // Two-Factor Email OTP challenge & transport settings
+  String? _twoFactorCode;
+  DateTime? _twoFactorExpiry;
+  int _twoFactorAttemptsLeft = 0;
+  String _emailOtpWebhookUrl = defaultEmailOtpWebhookUrl;
+  String _emailJsServiceId = '';
+  String _emailJsTemplateId = '';
+  String _emailJsPublicKey = '';
+
+  static const String appsScriptOtpTemplate = '''
+function doPost(e) {
+  var data = JSON.parse(e.postData.contents);
+  MailApp.sendEmail({
+    to: data.to,
+    subject: data.subject || "SnapMart Verification Code",
+    htmlBody: data.html || ("Your verification code is: <b>" + data.code + "</b>")
+  });
+  return ContentService.createTextOutput(JSON.stringify({ ok: true }))
+    .setMimeType(ContentService.MimeType.JSON);
+}''';
+
+  // Support
+  final List<SupportMessage> _supportMessages = [];
+  List<SupportMessage> _remoteSupportChats = [];
+  List<SupportTicket> _supportTickets = [];
+  bool _liveAgentJoined = false;
+  final List<String> _compareIds = [];
+
+  static const double rewardPointValueUsd = 0.05; // 100 pts = $5.00
+
+  // Getters
+  bool get isBootstrapping => _isBootstrapping;
+  bool get firebaseReady => _firebaseReady;
+  StoreThemeStyle get themeStyle => _themeStyle;
+  bool get isDarkMode => _isDarkMode;
+  String get storeName => _storeName;
+  double get taxRate => _taxRate;
+  double get freeShippingThreshold => _freeShippingThreshold;
+  int get lowStockThreshold => _lowStockThreshold;
+  String get adminInviteCode => _adminInviteCode;
+  AppUser? get currentUser => _currentUser;
+  bool get isLoggedIn => _currentUser != null;
+  bool get isAdmin => _currentUser?.isAdmin ?? false;
+
+  List<AppUser> get allUsers => List.unmodifiable(_allUsers);
+  List<Product> get products => List.unmodifiable(_products);
+  List<ProductReview> get reviews => List.unmodifiable(_reviews);
+  List<CartItem> get cart => List.unmodifiable(_cart);
+  Set<String> get wishlistIds => Set.unmodifiable(_wishlistIds);
+  List<OrderModel> get orders => List.unmodifiable(_orders);
+  List<PromoCodeModel> get promos => List.unmodifiable(_promos);
+  List<PromoCodeModel> get activePromos =>
+      _promos.where((p) => p.isCurrentlyValid).toList();
+  PromoCodeModel? get activeFlashPromo {
+    final valid = activePromos;
+    if (valid.isEmpty) return null;
+    return valid.firstWhere(
+      (p) => p.isFlashBanner,
+      orElse: () => valid.first,
+    );
+  }
+
+  List<HeroBannerModel> get banners => List.unmodifiable(_banners);
+  List<HeroBannerModel> get activeBanners =>
+      _banners.where((b) => b.isActive).toList()
+        ..sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
+
+  List<String> get availableCategories {
+    final set = <String>{..._customCategories};
+    for (final p in _products) {
+      if (p.category.trim().isNotEmpty) set.add(p.category.trim());
+    }
+    return set.toList();
+  }
+
+  List<String> get availableDeliveryTags =>
+      List.unmodifiable(_customDeliveryTags);
+
+  List<String> get recentSearches => List.unmodifiable(_recentSearches);
+  List<PushNotificationItem> get notifications =>
+      List.unmodifiable(_notifications);
+  PushNotificationItem? get activePushBanner => _activePushBanner;
+  List<SupportMessage> get supportMessages {
+    if (_remoteSupportChats.isEmpty) {
+      return List.unmodifiable(_supportMessages);
+    }
+    final uid = _currentUser?.uid;
+    final userChats = _remoteSupportChats
+        .where((m) => uid == null || m.userId == uid)
+        .toList();
+    if (userChats.isEmpty) return List.unmodifiable(_supportMessages);
+    return [..._supportMessages, ...userChats]
+      ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+  }
+
+  Map<String, List<SupportMessage>> get supportChatThreads {
+    final map = <String, List<SupportMessage>>{};
+    for (final m in _remoteSupportChats) {
+      if (m.userId.isEmpty) continue;
+      map.putIfAbsent(m.userId, () => []).add(m);
+    }
+    for (final list in map.values) {
+      list.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+    }
+    return map;
+  }
+
+  List<SupportTicket> get supportTickets => List.unmodifiable(_supportTickets);
+  bool get liveAgentJoined => _liveAgentJoined;
+  String get emailOtpWebhookUrl => _emailOtpWebhookUrl;
+  String get emailJsServiceId => _emailJsServiceId;
+  String get emailJsTemplateId => _emailJsTemplateId;
+  String get emailJsPublicKey => _emailJsPublicKey;
+  bool get isEmailOtpConfigured =>
+      _emailOtpWebhookUrl.trim().isNotEmpty ||
+      (_emailJsServiceId.trim().isNotEmpty &&
+          _emailJsTemplateId.trim().isNotEmpty &&
+          _emailJsPublicKey.trim().isNotEmpty);
+
+  int? get requestedUserTab => _requestedUserTab;
+
+  void requestUserTab(int tabIndex) {
+    _requestedUserTab = tabIndex;
+    notifyListeners();
+  }
+
+  int? consumeRequestedUserTab() {
+    final tab = _requestedUserTab;
+    _requestedUserTab = null;
+    return tab;
+  }
+
+  Product liveProductFor(Product fallback) {
+    return _products.where((p) => p.id == fallback.id).firstOrNull ?? fallback;
+  }
+
+  int get cartCount => _cart.fold<int>(0, (acc, i) => acc + i.quantity);
+  int get totalStock => _products.fold<int>(0, (acc, p) => acc + p.stock);
+  int get wishlistCount => _wishlistIds.length;
+  int get unreadNotificationCount =>
+      _notifications.where((n) => !n.isRead).length;
+
+  double get cartSubtotal => _cart.fold<double>(
+    0,
+    (acc, item) => acc + liveProductFor(item.product).price * item.quantity,
+  );
+
+  List<Product> get wishlistProducts =>
+      _products.where((p) => _wishlistIds.contains(p.id)).toList();
+
+  List<Product> get comparedProducts => _compareIds
+      .map((id) => _products.where((p) => p.id == id).firstOrNull)
+      .whereType<Product>()
+      .toList();
+
+  bool isCompared(String productId) => _compareIds.contains(productId);
+
+  String? toggleCompare(Product product) {
+    if (_compareIds.contains(product.id)) {
+      _compareIds.remove(product.id);
+      notifyListeners();
+      return null;
+    }
+    if (_compareIds.length >= 2) {
+      return 'You can compare up to 2 items at a time. Clear one to switch.';
+    }
+    _compareIds.add(product.id);
+    notifyListeners();
+    return null;
+  }
+
+  void clearCompare() {
+    if (_compareIds.isEmpty) return;
+    _compareIds.clear();
+    notifyListeners();
+  }
+
+  int get userRewardPoints => _currentUser?.rewardPoints ?? 0;
+
+  ({int pointsToUse, double discountUsd}) previewPointsRedemption(
+    double subtotalAfterPromo,
+  ) {
+    final pts = userRewardPoints;
+    if (pts <= 0 || subtotalAfterPromo <= 0) {
+      return (pointsToUse: 0, discountUsd: 0.0);
+    }
+    final maxDiscountUsd = subtotalAfterPromo * 0.50;
+    final maxPointsByCap = (maxDiscountUsd / rewardPointValueUsd).floor();
+    final used = pts < maxPointsByCap ? pts : maxPointsByCap;
+    final discount = double.parse((used * rewardPointValueUsd).toStringAsFixed(2));
+    return (pointsToUse: used, discountUsd: discount);
+  }
+
+  bool hasRestockAlert(String productId) =>
+      _currentUser?.restockAlertIds.contains(productId) ?? false;
+
+  Future<void> toggleRestockAlert(String productId) async {
+    final user = _currentUser;
+    if (user == null) return;
+    final next = List<String>.from(user.restockAlertIds);
+    if (next.contains(productId)) {
+      next.remove(productId);
+    } else {
+      next.add(productId);
+    }
+    await updateUserProfile(user.copyWith(restockAlertIds: next));
+  }
+
+  List<String> get categories {
+    final cats = <String>{'All', ...availableCategories};
+    return cats.toList();
+  }
+
+  List<OrderModel> get currentUserOrders {
+    if (_currentUser == null) return const [];
+    return _orders
+        .where((o) => o.userId == _currentUser!.uid)
+        .toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  }
+
+  String formatPrice(double usdAmount) {
+    final currency = _currentUser?.currency ?? 'USD';
+    switch (currency) {
+      case 'INR':
+        final inr = usdAmount * 84.0;
+        return '₹${inr.toStringAsFixed(0)}';
+      case 'EUR':
+        final eur = usdAmount * 0.92;
+        return '€${eur.toStringAsFixed(2)}';
+      default:
+        return '\$${usdAmount.toStringAsFixed(2)}';
+    }
+  }
+
+  Future<void> _init() async {
+    try {
+      _prefs = await SharedPreferences.getInstance();
+      _loadLocalPreferences();
+      if (enableFirebase) {
+        await _initFirebase();
+        await _restoreFirebaseSession();
+      }
+      await _loadCatalogAndReviews();
+      _initSupportGreeting();
+    } catch (_) {
+      _products = [];
+      _reviews = [];
+    } finally {
+      _isBootstrapping = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _initFirebase() async {
+    try {
+      if (Firebase.apps.isEmpty) {
+        await Firebase.initializeApp(
+          options: DefaultFirebaseOptions.currentPlatform,
+        ).timeout(const Duration(seconds: 8));
+      }
+      _firebaseReady = true;
+    } catch (_) {
+      _firebaseReady = false;
+    }
+  }
+
+  Future<void> _restoreFirebaseSession() async {
+    if (!_firebaseReady) return;
+    User? fbUser = FirebaseAuth.instance.currentUser;
+    if (kIsWeb && fbUser == null) {
+      try {
+        final redirect = await FirebaseAuth.instance
+            .getRedirectResult()
+            .timeout(const Duration(seconds: 6));
+        fbUser = redirect.user ?? FirebaseAuth.instance.currentUser;
+      } catch (_) {}
+    }
+    if (fbUser == null) {
+      _currentUser = null;
+      return;
+    }
+    await _loadOrCreateFirestoreProfile(
+      fbUser,
+      isGoogleAccount: fbUser.providerData.any(
+        (p) => p.providerId == 'google.com',
+      ),
+    );
+    _subscribeToFirestoreCollections();
+  }
+
+  void _loadLocalPreferences() {
+    final themeIndex = _prefs?.getInt('theme_style');
+    if (themeIndex != null &&
+        themeIndex >= 0 &&
+        themeIndex < StoreThemeStyle.values.length) {
+      _themeStyle = StoreThemeStyle.values[themeIndex];
+    }
+    _isDarkMode = _prefs?.getBool('is_dark_mode') ?? false;
+    final savedStore = _prefs?.getString('store_name');
+    if (savedStore == null || savedStore.trim().isEmpty || savedStore == 'AuraMart') {
+      _storeName = 'SnapMart';
+    } else {
+      _storeName = savedStore;
+    }
+    _taxRate = _prefs?.getDouble('tax_rate') ?? 0.08;
+    _freeShippingThreshold = _prefs?.getDouble('free_shipping') ?? 75.0;
+    final hasSavedWebhook = _prefs?.containsKey('email_otp_webhook') ?? false;
+    final savedWebhook = _prefs?.getString('email_otp_webhook') ?? '';
+    _emailJsServiceId = _prefs?.getString('emailjs_service_id') ?? '';
+    _emailJsTemplateId = _prefs?.getString('emailjs_template_id') ?? '';
+    _emailJsPublicKey = _prefs?.getString('emailjs_public_key') ?? '';
+    if (hasSavedWebhook) {
+      _emailOtpWebhookUrl = _normalizeAppsScriptUrl(savedWebhook);
+    } else if (_emailJsServiceId.isNotEmpty) {
+      _emailOtpWebhookUrl = '';
+    } else {
+      _emailOtpWebhookUrl = defaultEmailOtpWebhookUrl;
+    }
+
+    final recent = _prefs?.getStringList('recent_searches');
+    if (recent != null && recent.isNotEmpty) {
+      _recentSearches = recent;
+    }
+
+    final wishlistRaw = _prefs?.getStringList('wishlist_ids');
+    if (wishlistRaw != null) {
+      _wishlistIds
+        ..clear()
+        ..addAll(wishlistRaw);
+    }
+
+    final cartRaw = _prefs?.getString('cart_items');
+    if (cartRaw != null) {
+      try {
+        final list = jsonDecode(cartRaw) as List<dynamic>;
+        _cart = list
+            .whereType<Map>()
+            .map((e) => CartItem.fromMap(Map<String, dynamic>.from(e)))
+            .toList();
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _loadCatalogAndReviews() async {
+    if (_firebaseReady) {
+      _subscribeToProducts();
+      _subscribeToReviews();
+      _subscribeToPublicCmsAndConfig();
+    }
+  }
+
+  void _subscribeToPublicCmsAndConfig() {
+    _promosSub?.cancel();
+    _promosSub = FirebaseFirestore.instance
+        .collection('promos')
+        .snapshots()
+        .listen(
+          (snap) {
+            _promos = snap.docs
+                .map((d) => PromoCodeModel.fromMap({...d.data(), 'id': d.id}))
+                .toList()
+              ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+            notifyListeners();
+          },
+          onError: (_) {},
+        );
+
+    _bannersSub?.cancel();
+    _bannersSub = FirebaseFirestore.instance
+        .collection('banners')
+        .snapshots()
+        .listen(
+          (snap) {
+            _banners = snap.docs
+                .map((d) => HeroBannerModel.fromMap({...d.data(), 'id': d.id}))
+                .toList()
+              ..sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
+            notifyListeners();
+          },
+          onError: (_) {},
+        );
+
+    _storeConfigSub?.cancel();
+    _storeConfigSub = FirebaseFirestore.instance
+        .collection('app_config')
+        .doc('store')
+        .snapshots()
+        .listen(
+          (doc) {
+            if (!doc.exists || doc.data() == null) return;
+            final data = doc.data()!;
+            final incomingName = (data['storeName'] ?? _storeName).toString();
+            _storeName =
+                (incomingName.trim().isEmpty || incomingName == 'AuraMart')
+                    ? 'SnapMart'
+                    : incomingName;
+            _taxRate = (data['taxRate'] as num?)?.toDouble() ?? _taxRate;
+            _freeShippingThreshold =
+                (data['freeShippingThreshold'] as num?)?.toDouble() ??
+                _freeShippingThreshold;
+            _lowStockThreshold =
+                (data['lowStockThreshold'] as num?)?.toInt() ??
+                _lowStockThreshold;
+            if (data['customCategories'] is List) {
+              _customCategories = (data['customCategories'] as List)
+                  .map((e) => e.toString())
+                  .where((e) => e.isNotEmpty)
+                  .toList();
+            }
+            if (data['customDeliveryTags'] is List) {
+              _customDeliveryTags = (data['customDeliveryTags'] as List)
+                  .map((e) => e.toString())
+                  .where((e) => e.isNotEmpty)
+                  .toList();
+            }
+            if (data.containsKey('emailJsServiceId')) {
+              _emailJsServiceId = (data['emailJsServiceId'] ?? '').toString().trim();
+              _prefs?.setString('emailjs_service_id', _emailJsServiceId);
+            }
+            if (data.containsKey('emailJsTemplateId')) {
+              _emailJsTemplateId = (data['emailJsTemplateId'] ?? '').toString().trim();
+              _prefs?.setString('emailjs_template_id', _emailJsTemplateId);
+            }
+            if (data.containsKey('emailJsPublicKey')) {
+              _emailJsPublicKey = (data['emailJsPublicKey'] ?? '').toString().trim();
+              _prefs?.setString('emailjs_public_key', _emailJsPublicKey);
+            }
+            if (data.containsKey('emailOtpWebhookUrl')) {
+              final remoteWebhook = _normalizeAppsScriptUrl(
+                (data['emailOtpWebhookUrl'] ?? '').toString(),
+              );
+              if (remoteWebhook.isNotEmpty) {
+                _emailOtpWebhookUrl = remoteWebhook;
+                _prefs?.setString('email_otp_webhook', _emailOtpWebhookUrl);
+              } else if (_emailJsServiceId.isNotEmpty) {
+                _emailOtpWebhookUrl = '';
+              }
+            }
+            notifyListeners();
+          },
+          onError: (_) {},
+        );
+  }
+
+  void _subscribeToProducts() {
+    _productsSub?.cancel();
+    _productsSub = FirebaseFirestore.instance
+        .collection('products')
+        .snapshots()
+        .listen(
+          (snap) {
+            _products = snap.docs
+                .map((d) => Product.fromMap({...d.data(), 'id': d.id}))
+                .toList()
+              ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+            notifyListeners();
+          },
+          onError: (_) {},
+        );
+  }
+
+  void _subscribeToReviews() {
+    _reviewsSub?.cancel();
+    _reviewsSub = FirebaseFirestore.instance
+        .collection('reviews')
+        .snapshots()
+        .listen(
+          (snap) {
+            _reviews = snap.docs
+                .map((d) => ProductReview.fromMap({...d.data(), 'id': d.id}))
+                .toList()
+              ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+            notifyListeners();
+          },
+          onError: (_) {},
+        );
+  }
+
+  void _subscribeToFirestoreCollections() {
+    if (!_firebaseReady || _currentUser == null) return;
+    _subscribeToProducts();
+    _subscribeToPublicCmsAndConfig();
+
+    _ordersSub?.cancel();
+    final ordersRef = FirebaseFirestore.instance.collection('orders');
+    final query = _currentUser!.isAdmin
+        ? ordersRef
+        : ordersRef.where('userId', isEqualTo: _currentUser!.uid);
+
+    _ordersSub = query.snapshots().listen(
+      (snap) {
+        _orders = snap.docs
+            .map((d) => OrderModel.fromMap({...d.data(), 'id': d.id}))
+            .toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        notifyListeners();
+      },
+      onError: (_) {},
+    );
+
+    _ticketsSub?.cancel();
+    final ticketsRef = FirebaseFirestore.instance.collection('support_tickets');
+    final ticketsQuery = _currentUser!.isAdmin
+        ? ticketsRef
+        : ticketsRef.where('userId', isEqualTo: _currentUser!.uid);
+    _ticketsSub = ticketsQuery.snapshots().listen(
+      (snap) {
+        _supportTickets = snap.docs
+            .map((d) => SupportTicket.fromMap({...d.data(), 'id': d.id}))
+            .toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        notifyListeners();
+      },
+      onError: (_) {},
+    );
+
+    _chatsSub?.cancel();
+    final chatsRef = FirebaseFirestore.instance.collection('support_chats');
+    final chatsQuery = _currentUser!.isAdmin
+        ? chatsRef
+        : chatsRef.where('userId', isEqualTo: _currentUser!.uid);
+    _chatsSub = chatsQuery.snapshots().listen(
+      (snap) {
+        _remoteSupportChats = snap.docs
+            .map((d) => SupportMessage.fromMap({...d.data(), 'id': d.id}))
+            .toList()
+          ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+        notifyListeners();
+      },
+      onError: (_) {},
+    );
+
+    _usersSub?.cancel();
+    if (_currentUser!.isAdmin) {
+      _usersSub = FirebaseFirestore.instance
+          .collection('users')
+          .snapshots()
+          .listen(
+            (snap) {
+              _allUsers = snap.docs
+                  .map((d) => AppUser.fromMap({...d.data(), 'uid': d.id}))
+                  .toList();
+              notifyListeners();
+            },
+            onError: (_) {},
+          );
+      unawaited(_loadAdminInviteCode());
+    }
+  }
+
+  Future<void> _loadAdminInviteCode() async {
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('app_config')
+          .doc('admin')
+          .get();
+      if (doc.exists && doc.data() != null) {
+        final code = (doc.data()!['inviteCode'] ?? '').toString().trim();
+        if (code.isNotEmpty) {
+          _adminInviteCode = code;
+          notifyListeners();
+        }
+      }
+    } catch (_) {}
+  }
+
+  void _initSupportGreeting() {
+    if (_supportMessages.isNotEmpty) return;
+    _supportMessages.add(
+      SupportMessage(
+        id: _uuid.v4(),
+        isUser: false,
+        senderLabel: 'SnapMart AI Assistant',
+        text:
+            'Hi! I’m your 24/7 shopping & order assistant. Ask me about live order tracking, returns & refunds, promo codes, or product recommendations.',
+        timestamp: DateTime.now(),
+        quickReplies: const [
+          'Track my latest order',
+          'Any promo codes?',
+          'How do returns work?',
+          'Recommend tech gear',
+        ],
+      ),
+    );
+  }
+
+  // ==================== THEME & STORE SETTINGS ====================
+
+  Future<void> setThemeStyle(StoreThemeStyle style, {bool? darkOverride}) async {
+    _themeStyle = style;
+    if (darkOverride != null) {
+      _isDarkMode = darkOverride;
+    } else if (style == StoreThemeStyle.midnightNeon) {
+      _isDarkMode = true;
+    } else {
+      _isDarkMode = false;
+    }
+    await _prefs?.setInt('theme_style', style.index);
+    await _prefs?.setBool('is_dark_mode', _isDarkMode);
+    notifyListeners();
+  }
+
+  Future<void> toggleDarkMode([bool? value]) async {
+    _isDarkMode = value ?? !_isDarkMode;
+    await _prefs?.setBool('is_dark_mode', _isDarkMode);
+    notifyListeners();
+  }
+
+  Future<void> updateStoreSettings({
+    required String storeName,
+    required double taxRate,
+    required double freeShippingThreshold,
+    int? lowStockThreshold,
+    List<String>? customCategories,
+    List<String>? customDeliveryTags,
+  }) async {
+    _storeName = storeName.trim();
+    _taxRate = taxRate.clamp(0.0, 0.30);
+    _freeShippingThreshold = freeShippingThreshold.clamp(0.0, 1000.0);
+    if (lowStockThreshold != null) {
+      _lowStockThreshold = lowStockThreshold.clamp(1, 200);
+    }
+    if (customCategories != null && customCategories.isNotEmpty) {
+      _customCategories = customCategories;
+    }
+    if (customDeliveryTags != null && customDeliveryTags.isNotEmpty) {
+      _customDeliveryTags = customDeliveryTags;
+    }
+    await _prefs?.setString('store_name', _storeName);
+    await _prefs?.setDouble('tax_rate', _taxRate);
+    await _prefs?.setDouble('free_shipping', _freeShippingThreshold);
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('app_config')
+          .doc('store')
+          .set({
+            'storeName': _storeName,
+            'taxRate': _taxRate,
+            'freeShippingThreshold': _freeShippingThreshold,
+            'lowStockThreshold': _lowStockThreshold,
+            'customCategories': _customCategories,
+            'customDeliveryTags': _customDeliveryTags,
+          }, SetOptions(merge: true))
+          .catchError((_) {});
+    }
+    notifyListeners();
+  }
+
+  String _normalizeAppsScriptUrl(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    return trimmed.replaceFirst(RegExp(r'/macros/u/\d+/s/'), '/macros/s/');
+  }
+
+  Future<String?> updateEmailOtpSettings({
+    required String webhookUrl,
+    required String emailJsServiceId,
+    required String emailJsTemplateId,
+    required String emailJsPublicKey,
+  }) async {
+    _emailOtpWebhookUrl = _normalizeAppsScriptUrl(webhookUrl);
+    _emailJsServiceId = emailJsServiceId.trim();
+    _emailJsTemplateId = emailJsTemplateId.trim();
+    _emailJsPublicKey = emailJsPublicKey.trim();
+
+    await _prefs?.setString('email_otp_webhook', _emailOtpWebhookUrl);
+    await _prefs?.setString('emailjs_service_id', _emailJsServiceId);
+    await _prefs?.setString('emailjs_template_id', _emailJsTemplateId);
+    await _prefs?.setString('emailjs_public_key', _emailJsPublicKey);
+
+    String? syncError;
+    if (_firebaseReady) {
+      try {
+        await FirebaseFirestore.instance
+            .collection('app_config')
+            .doc('store')
+            .set({
+              'emailOtpWebhookUrl': _emailOtpWebhookUrl,
+              'emailJsServiceId': _emailJsServiceId,
+              'emailJsTemplateId': _emailJsTemplateId,
+              'emailJsPublicKey': _emailJsPublicKey,
+            }, SetOptions(merge: true))
+            .timeout(const Duration(seconds: 6));
+      } catch (e) {
+        syncError = 'Saved locally on this device, but Firestore sync failed: $e';
+      }
+    }
+    notifyListeners();
+    return syncError;
+  }
+
+  Future<void> updateAdminInviteCode(String newCode) async {
+    final trimmed = newCode.trim();
+    if (trimmed.length < 6) return;
+    _adminInviteCode = trimmed;
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('app_config')
+          .doc('admin')
+          .set({'inviteCode': trimmed}, SetOptions(merge: true));
+    }
+    notifyListeners();
+  }
+
+  // ==================== STRICT FIREBASE AUTHENTICATION ====================
+
+  Future<String?> registerWithEmail({
+    required String name,
+    required String email,
+    required String phone,
+    required String password,
+  }) async {
+    if (!_firebaseReady) {
+      return 'Firebase is not initialized. Check your network and Firebase configuration.';
+    }
+
+    final normalizedEmail = email.trim().toLowerCase();
+
+    try {
+      final cred = await FirebaseAuth.instance
+          .createUserWithEmailAndPassword(
+            email: normalizedEmail,
+            password: password,
+          )
+          .timeout(const Duration(seconds: 12));
+
+      final fbUser = cred.user;
+      if (fbUser == null) {
+        return 'Registration failed. Please try again.';
+      }
+
+      try {
+        await fbUser.updateDisplayName(name.trim());
+      } catch (_) {}
+
+      final newUser = AppUser(
+        uid: fbUser.uid,
+        name: name.trim(),
+        email: normalizedEmail,
+        phone: phone.trim(),
+        role: AppRole.user,
+        addresses: const [],
+      );
+
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(fbUser.uid)
+          .set({
+            ...newUser.toMap(),
+            'createdAt': FieldValue.serverTimestamp(),
+          });
+
+      _currentUser = newUser;
+      _subscribeToFirestoreCollections();
+
+      emitPushNotification(
+        title: 'Welcome to $_storeName!',
+        body: 'Account created! Start exploring products and fast delivery.',
+      );
+      notifyListeners();
+      return null;
+    } on FirebaseAuthException catch (e) {
+      return _mapFirebaseAuthError(e);
+    } on FirebaseException catch (e) {
+      return e.message ?? 'Could not save user profile in Firestore.';
+    } catch (e) {
+      return 'Registration failed: $e';
+    }
+  }
+
+  Future<String?> signInWithEmail({
+    required String email,
+    required String password,
+  }) async {
+    if (!_firebaseReady) {
+      return 'Firebase is not initialized. Check your network and Firebase configuration.';
+    }
+
+    final normalizedEmail = email.trim().toLowerCase();
+
+    try {
+      final cred = await FirebaseAuth.instance
+          .signInWithEmailAndPassword(
+            email: normalizedEmail,
+            password: password,
+          )
+          .timeout(const Duration(seconds: 12));
+
+      final fbUser = cred.user;
+      if (fbUser == null) {
+        return 'Sign-in failed. Please try again.';
+      }
+
+      await _loadOrCreateFirestoreProfile(fbUser);
+      _subscribeToFirestoreCollections();
+      notifyListeners();
+      return null;
+    } on FirebaseAuthException catch (e) {
+      return _mapFirebaseAuthError(e);
+    } on FirebaseException catch (e) {
+      return e.message ?? 'Could not fetch account profile from Firestore.';
+    } catch (e) {
+      return 'Sign-in failed: $e';
+    }
+  }
+
+  Future<String?> signInWithGoogle() async {
+    if (!_firebaseReady) {
+      return 'Firebase is not initialized. Check your network and Firebase configuration.';
+    }
+
+    try {
+      UserCredential? cred;
+      if (kIsWeb) {
+        final provider = GoogleAuthProvider();
+        provider.addScope('email');
+        provider.addScope('profile');
+        provider.setCustomParameters({'prompt': 'select_account'});
+        try {
+          cred = await FirebaseAuth.instance
+              .signInWithPopup(provider)
+              .timeout(const Duration(seconds: 30));
+        } on FirebaseAuthException catch (e) {
+          if (e.code == 'popup-blocked') {
+            await FirebaseAuth.instance.signInWithRedirect(provider);
+            return null;
+          }
+          rethrow;
+        }
+      } else {
+        if (!_googleSignInInitialized) {
+          await GoogleSignIn.instance.initialize();
+          _googleSignInInitialized = true;
+        }
+        if (!GoogleSignIn.instance.supportsAuthenticate()) {
+          return 'Google Sign-In is not supported on this desktop platform. Use Chrome Web, Android, or iOS.';
+        }
+        final account = await GoogleSignIn.instance.authenticate();
+        final idToken = account.authentication.idToken;
+        if (idToken == null || idToken.isEmpty) {
+          return 'Google Sign-In did not return an ID token. Verify your Firebase Google OAuth configuration.';
+        }
+        final authz = await account.authorizationClient.authorizationForScopes(
+          const ['email', 'profile'],
+        );
+        final credential = GoogleAuthProvider.credential(
+          idToken: idToken,
+          accessToken: authz?.accessToken,
+        );
+        cred = await FirebaseAuth.instance.signInWithCredential(credential);
+      }
+
+      final fbUser = cred.user;
+      if (fbUser == null) {
+        return 'Google authentication failed. Please try again.';
+      }
+
+      await _loadOrCreateFirestoreProfile(
+        fbUser,
+        requestedRoleForNewUser: AppRole.user,
+        isGoogleAccount: true,
+      );
+      _subscribeToFirestoreCollections();
+      notifyListeners();
+      return null;
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled ||
+          e.code == GoogleSignInExceptionCode.interrupted) {
+        return 'Google sign-in was cancelled.';
+      }
+      return 'Google Sign-In configuration error (${e.code.name}): ${e.description ?? 'Verify Google provider & OAuth client in Firebase Console.'}';
+    } on FirebaseAuthException catch (e) {
+      return _mapFirebaseAuthError(e);
+    } on FirebaseException catch (e) {
+      return e.message ?? 'Could not save Google profile in Firestore.';
+    } catch (e) {
+      return 'Google Sign-In failed: $e';
+    }
+  }
+
+  Future<void> _loadOrCreateFirestoreProfile(
+    User fbUser, {
+    AppRole requestedRoleForNewUser = AppRole.user,
+    bool isGoogleAccount = false,
+  }) async {
+    final docRef = FirebaseFirestore.instance.collection('users').doc(fbUser.uid);
+    final doc = await docRef.get().timeout(const Duration(seconds: 6));
+
+    if (doc.exists && doc.data() != null) {
+      var existing = AppUser.fromMap({...doc.data()!, 'uid': fbUser.uid});
+      if (existing.isDisabled) {
+        await FirebaseAuth.instance.signOut();
+        throw FirebaseAuthException(
+          code: 'user-disabled',
+          message: 'This account has been disabled by an administrator.',
+        );
+      }
+      if (requestedRoleForNewUser == AppRole.admin && !existing.isAdmin) {
+        existing = existing.copyWith(role: AppRole.admin);
+        await docRef.set({'role': 'admin'}, SetOptions(merge: true));
+      }
+      _currentUser = existing;
+      return;
+    }
+
+    final email = (fbUser.email ?? '').trim().toLowerCase();
+    final created = AppUser(
+      uid: fbUser.uid,
+      name: (fbUser.displayName ?? '').trim().isNotEmpty
+          ? fbUser.displayName!.trim()
+          : email.split('@').first,
+      email: email,
+      role: requestedRoleForNewUser,
+      photoUrl: fbUser.photoURL ?? '',
+      isGoogleAccount: isGoogleAccount ||
+          fbUser.providerData.any((p) => p.providerId == 'google.com'),
+    );
+
+    await docRef.set({
+      ...created.toMap(),
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    _currentUser = created;
+  }
+
+  String _mapFirebaseAuthError(FirebaseAuthException e) {
+    switch (e.code) {
+      case 'invalid-email':
+        return 'Please enter a valid email address.';
+      case 'user-disabled':
+        return 'This account has been disabled.';
+      case 'user-not-found':
+        return 'No account found with this email. Please create an account first.';
+      case 'wrong-password':
+      case 'invalid-credential':
+        return 'Incorrect email or password.';
+      case 'email-already-in-use':
+        return 'An account already exists with this email address.';
+      case 'weak-password':
+        return 'Password is too weak. Please choose a stronger password.';
+      case 'operation-not-allowed':
+        return 'This sign-in method is not enabled in Firebase Authentication Console.';
+      case 'popup-closed-by-user':
+        return 'Google sign-in popup was closed before completing.';
+      case 'popup-blocked':
+        return 'Browser blocked the Google sign-in popup. Please allow popups and try again.';
+      case 'unauthorized-domain':
+        return 'This domain is not authorized for Google Sign-In. Add it in Firebase Console → Authentication → Settings → Authorized domains.';
+      case 'too-many-requests':
+        return 'Too many attempts. Please wait a moment and try again.';
+      case 'network-request-failed':
+        return 'Network error. Please check your internet connection.';
+      default:
+        return e.message ?? 'Authentication error (${e.code}).';
+    }
+  }
+
+  Future<String?> sendPasswordReset(String email) async {
+    if (!_firebaseReady) {
+      return 'Firebase is not initialized.';
+    }
+    final normalized = email.trim().toLowerCase();
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: normalized);
+      return null;
+    } on FirebaseAuthException catch (e) {
+      return _mapFirebaseAuthError(e);
+    } catch (e) {
+      return 'Could not send reset email: $e';
+    }
+  }
+
+  Future<void> signOut() async {
+    await _ordersSub?.cancel();
+    await _ticketsSub?.cancel();
+    await _chatsSub?.cancel();
+    await _usersSub?.cancel();
+    _ordersSub = null;
+    _ticketsSub = null;
+    _chatsSub = null;
+    _usersSub = null;
+    try {
+      if (_firebaseReady) {
+        await FirebaseAuth.instance.signOut();
+      }
+      if (!kIsWeb && _googleSignInInitialized) {
+        await GoogleSignIn.instance.signOut();
+      }
+    } catch (_) {}
+    for (final timer in _liveTrackingTimers.values) {
+      timer.cancel();
+    }
+    _liveTrackingTimers.clear();
+    _currentUser = null;
+    _orders = [];
+    _allUsers = [];
+    _remoteSupportChats = [];
+    _supportTickets = [];
+    notifyListeners();
+  }
+
+  // ==================== PROFILE & WORKING SETTINGS ====================
+
+  Future<void> updateUserProfile(AppUser updated) async {
+    final prevName = _currentUser?.name;
+    _currentUser = updated;
+    notifyListeners();
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(updated.uid)
+          .set(updated.toMap(), SetOptions(merge: true))
+          .timeout(const Duration(seconds: 8));
+      if (prevName != updated.name) {
+        unawaited(
+          FirebaseAuth.instance.currentUser
+              ?.updateDisplayName(updated.name)
+              .catchError((_) {}),
+        );
+      }
+    }
+  }
+
+  Future<String?> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final user = _currentUser;
+    final fbUser = _firebaseReady ? FirebaseAuth.instance.currentUser : null;
+    if (user == null || fbUser == null) return 'Not signed in.';
+
+    try {
+      if (!user.isGoogleAccount) {
+        final cred = EmailAuthProvider.credential(
+          email: user.email,
+          password: currentPassword,
+        );
+        await fbUser.reauthenticateWithCredential(cred);
+      }
+      await fbUser.updatePassword(newPassword);
+      return null;
+    } on FirebaseAuthException catch (e) {
+      return _mapFirebaseAuthError(e);
+    } catch (e) {
+      return 'Could not update password: $e';
+    }
+  }
+
+  Future<void> addAddress(ShippingAddress address) async {
+    if (_currentUser == null) return;
+    var list = List<ShippingAddress>.from(_currentUser!.addresses);
+    if (address.isDefault || list.isEmpty) {
+      list = list.map((a) => a.copyWith(isDefault: false)).toList();
+      list.add(address.copyWith(isDefault: true));
+    } else {
+      list.add(address);
+    }
+    await updateUserProfile(_currentUser!.copyWith(addresses: list));
+  }
+
+  Future<void> updateAddress(ShippingAddress updated) async {
+    if (_currentUser == null) return;
+    var list = _currentUser!.addresses.map((a) {
+      if (a.id == updated.id) return updated;
+      return updated.isDefault ? a.copyWith(isDefault: false) : a;
+    }).toList();
+    if (list.isNotEmpty && !list.any((a) => a.isDefault)) {
+      list[0] = list[0].copyWith(isDefault: true);
+    }
+    await updateUserProfile(_currentUser!.copyWith(addresses: list));
+  }
+
+  Future<void> setDefaultAddress(String addressId) async {
+    if (_currentUser == null) return;
+    final list = _currentUser!.addresses
+        .map((a) => a.copyWith(isDefault: a.id == addressId))
+        .toList();
+    await updateUserProfile(_currentUser!.copyWith(addresses: list));
+  }
+
+  Future<void> removeAddress(String addressId) async {
+    if (_currentUser == null) return;
+    var list = _currentUser!.addresses
+        .where((a) => a.id != addressId)
+        .toList();
+    if (list.isNotEmpty && !list.any((a) => a.isDefault)) {
+      list[0] = list[0].copyWith(isDefault: true);
+    }
+    await updateUserProfile(_currentUser!.copyWith(addresses: list));
+  }
+
+  // ==================== SEARCH, CART & WISHLIST ====================
+
+  void addRecentSearch(String query) {
+    final q = query.trim();
+    if (q.isEmpty) return;
+    _recentSearches.removeWhere((e) => e.toLowerCase() == q.toLowerCase());
+    _recentSearches.insert(0, q);
+    if (_recentSearches.length > 8) {
+      _recentSearches = _recentSearches.sublist(0, 8);
+    }
+    _prefs?.setStringList('recent_searches', _recentSearches);
+    notifyListeners();
+  }
+
+  void clearRecentSearches() {
+    _recentSearches.clear();
+    _prefs?.remove('recent_searches');
+    notifyListeners();
+  }
+
+  List<String> autoSuggestions(String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return _recentSearches;
+    final suggestions = <String>{};
+    for (final p in _products) {
+      if (p.name.toLowerCase().contains(q)) suggestions.add(p.name);
+      if (p.brand.toLowerCase().contains(q)) suggestions.add(p.brand);
+      if (p.category.toLowerCase().contains(q)) suggestions.add(p.category);
+      for (final t in p.tags) {
+        if (t.toLowerCase().contains(q)) suggestions.add(t);
+      }
+    }
+    return suggestions.take(6).toList();
+  }
+
+  List<Product> visualImageSearchMatches(String hint) {
+    final tokens = hint
+        .toLowerCase()
+        .split(RegExp(r'[\s,_\-\.]+'))
+        .where((e) => e.length >= 2)
+        .toList();
+    if (tokens.isEmpty) return _products.take(4).toList();
+
+    final scored = <MapEntry<Product, int>>[];
+    for (final p in _products) {
+      int score = 0;
+      final haystack =
+          '${p.name} ${p.brand} ${p.category} ${p.description} ${p.tags.join(' ')}'
+              .toLowerCase();
+      for (final tok in tokens) {
+        if (haystack.contains(tok)) score += 3;
+      }
+      if (p.isFeatured) score += 1;
+      if (score > 0) scored.add(MapEntry(p, score));
+    }
+    scored.sort((a, b) => b.value.compareTo(a.value));
+    if (scored.isEmpty) return _products.take(4).toList();
+    return scored.map((e) => e.key).toList();
+  }
+
+  void toggleWishlist(String productId) {
+    if (_wishlistIds.contains(productId)) {
+      _wishlistIds.remove(productId);
+    } else {
+      _wishlistIds.add(productId);
+    }
+    _prefs?.setStringList('wishlist_ids', _wishlistIds.toList());
+    notifyListeners();
+  }
+
+  bool isWishlisted(String productId) => _wishlistIds.contains(productId);
+
+  void addToCart(Product product, {String? variant, int quantity = 1}) {
+    final live = liveProductFor(product);
+    if (live.stock <= 0) return;
+    final chosenVariant = variant ??
+        (live.variants.isNotEmpty ? live.variants.first : 'Standard');
+    final idx = _cart.indexWhere(
+      (c) => c.product.id == live.id && c.selectedVariant == chosenVariant,
+    );
+    if (idx >= 0) {
+      final nextQty = (_cart[idx].quantity + quantity).clamp(1, live.stock);
+      _cart[idx] = CartItem(
+        product: live,
+        quantity: nextQty,
+        selectedVariant: chosenVariant,
+      );
+    } else {
+      _cart.add(
+        CartItem(
+          product: live,
+          quantity: quantity.clamp(1, live.stock),
+          selectedVariant: chosenVariant,
+        ),
+      );
+    }
+    _persistCart();
+    notifyListeners();
+  }
+
+  void updateCartQuantity(CartItem item, int newQty) {
+    final idx = _cart.indexWhere(
+      (c) =>
+          c.product.id == item.product.id &&
+          c.selectedVariant == item.selectedVariant,
+    );
+    if (idx < 0) return;
+    if (newQty <= 0) {
+      _cart.removeAt(idx);
+    } else {
+      final live = liveProductFor(item.product);
+      if (live.stock <= 0) {
+        _cart.removeAt(idx);
+      } else {
+        _cart[idx] = CartItem(
+          product: live,
+          quantity: newQty.clamp(1, live.stock),
+          selectedVariant: item.selectedVariant,
+        );
+      }
+    }
+    _persistCart();
+    notifyListeners();
+  }
+
+  void removeFromCart(CartItem item) {
+    _cart.removeWhere(
+      (c) =>
+          c.product.id == item.product.id &&
+          c.selectedVariant == item.selectedVariant,
+    );
+    _persistCart();
+    notifyListeners();
+  }
+
+  void clearCart() {
+    _cart.clear();
+    _persistCart();
+    notifyListeners();
+  }
+
+  // ==================== CHECKOUT, LIVE TRACKING & RETURNS ====================
+
+  ({PromoCodeModel? promo, double discount, String? error}) validatePromo(
+    String rawCode,
+    double subtotal,
+  ) {
+    final code = rawCode.trim().toUpperCase();
+    if (code.isEmpty) {
+      return (promo: null, discount: 0.0, error: 'Enter a promo code');
+    }
+    final match = _promos.where((p) => p.code.toUpperCase() == code).toList();
+    if (match.isEmpty) {
+      return (
+        promo: null,
+        discount: 0.0,
+        error: 'Promo code "$code" not found or inactive.',
+      );
+    }
+    final promo = match.first;
+    if (!promo.isActive) {
+      return (promo: null, discount: 0.0, error: 'Promo "$code" is paused.');
+    }
+    if (promo.isExpired) {
+      return (promo: null, discount: 0.0, error: 'Promo "$code" has expired.');
+    }
+    if (subtotal < promo.minOrderAmount) {
+      return (
+        promo: null,
+        discount: 0.0,
+        error: 'Minimum order ${formatPrice(promo.minOrderAmount)} required.',
+      );
+    }
+    return (promo: promo, discount: promo.computeDiscount(subtotal), error: null);
+  }
+
+  Future<({OrderModel? order, String? error})> placeOrder({
+    required ShippingAddress address,
+    required String paymentMethod,
+    required bool expressDelivery,
+    String? promoCode,
+    bool redeemPoints = false,
+  }) async {
+    final user = _currentUser;
+    if (user == null) {
+      return (order: null, error: 'Please sign in to place an order.');
+    }
+    if (_cart.isEmpty) {
+      return (order: null, error: 'Your shopping bag is empty.');
+    }
+
+    // Validate live stock & refresh live product snapshots
+    final items = <CartItem>[];
+    for (final cartItem in _cart) {
+      final live = liveProductFor(cartItem.product);
+      if (live.stock < cartItem.quantity) {
+        return (
+          order: null,
+          error: live.stock <= 0
+              ? '${live.name} is now out of stock. Remove it from your bag to continue.'
+              : 'Only ${live.stock} left for ${live.name}. Adjust quantity in your bag.',
+        );
+      }
+      // Keep order doc lightweight for Firestore (<1MB) if a huge base64 image was uploaded
+      final compactProd = (live.localImageBase64 != null &&
+              live.localImageBase64!.length > 150000)
+          ? live.copyWith(localImageBase64: null)
+          : live;
+      items.add(
+        CartItem(
+          product: compactProd,
+          quantity: cartItem.quantity,
+          selectedVariant: cartItem.selectedVariant,
+        ),
+      );
+    }
+
+    final subtotal = items.fold<double>(0, (acc, i) => acc + i.lineTotal);
+
+    double discount = 0;
+    String? appliedCode;
+    if (promoCode != null && promoCode.trim().isNotEmpty) {
+      final res = validatePromo(promoCode, subtotal);
+      if (res.promo != null && res.discount > 0) {
+        discount = res.discount;
+        appliedCode = res.promo!.code;
+        final updatedPromo = res.promo!.copyWith(
+          usageCount: res.promo!.usageCount + 1,
+        );
+        final pIdx = _promos.indexWhere((p) => p.id == updatedPromo.id);
+        if (pIdx >= 0) _promos[pIdx] = updatedPromo;
+        if (_firebaseReady) {
+          unawaited(
+            FirebaseFirestore.instance
+                .collection('promos')
+                .doc(updatedPromo.id)
+                .set({'usageCount': updatedPromo.usageCount}, SetOptions(merge: true))
+                .catchError((_) {}),
+          );
+        }
+      }
+    }
+
+    final baseShipping = subtotal >= _freeShippingThreshold ? 0.0 : 6.99;
+    final shipping = expressDelivery ? 9.99 : baseShipping;
+    final afterPromo = (subtotal - discount).clamp(0.0, double.infinity);
+
+    int pointsUsed = 0;
+    double pointsDisc = 0.0;
+    if (redeemPoints && user.rewardPoints > 0 && afterPromo > 0) {
+      final preview = previewPointsRedemption(afterPromo);
+      pointsUsed = preview.pointsToUse;
+      pointsDisc = preview.discountUsd;
+    }
+
+    final taxable = (afterPromo - pointsDisc).clamp(0.0, double.infinity);
+    final tax = taxable * _taxRate;
+    final total = taxable + shipping + tax;
+
+    final now = DateTime.now();
+    final suffix = _uuid.v4().substring(0, 4).toUpperCase();
+    final orderId = 'ORD-${1000 + (now.millisecondsSinceEpoch % 8999)}-$suffix';
+    final order = OrderModel(
+      id: orderId,
+      userId: user.uid,
+      userName: user.name,
+      userEmail: user.email,
+      items: items,
+      subtotal: subtotal,
+      discount: discount,
+      shippingFee: shipping,
+      tax: tax,
+      total: total,
+      promoCode: appliedCode,
+      pointsRedeemed: pointsUsed,
+      pointsDiscount: pointsDisc,
+      shippingAddress: address,
+      paymentMethod: paymentMethod,
+      status: OrderStatus.placed,
+      trackingNumber: 'SNP-${now.millisecondsSinceEpoch.toString().substring(6)}',
+      estimatedDelivery: expressDelivery
+          ? 'Express • Arriving in 25 mins'
+          : 'Standard • Arriving Tomorrow',
+      createdAt: now,
+      history: [
+        OrderStatusEvent(
+          status: OrderStatus.placed,
+          timestamp: now,
+          note: 'Order placed & payment authorized ($paymentMethod)',
+        ),
+      ],
+    );
+
+    if (_firebaseReady) {
+      try {
+        await FirebaseFirestore.instance
+            .collection('orders')
+            .doc(order.id)
+            .set(order.toMap())
+            .timeout(const Duration(seconds: 10));
+      } catch (e) {
+        return (
+          order: null,
+          error: 'Could not save order to Firestore: $e',
+        );
+      }
+    }
+
+    if (pointsUsed > 0) {
+      final nextPoints = (user.rewardPoints - pointsUsed).clamp(0, 999999);
+      await updateUserProfile(user.copyWith(rewardPoints: nextPoints));
+    }
+
+    // Decrement product stock after order write succeeds
+    for (final item in items) {
+      final pIdx = _products.indexWhere((p) => p.id == item.product.id);
+      if (pIdx >= 0) {
+        final p = _products[pIdx];
+        final updatedProd = p.copyWith(
+          stock: (p.stock - item.quantity).clamp(0, 99999),
+        );
+        _products[pIdx] = updatedProd;
+        if (_firebaseReady) {
+          unawaited(
+            FirebaseFirestore.instance
+                .collection('products')
+                .doc(updatedProd.id)
+                .set({'stock': updatedProd.stock}, SetOptions(merge: true))
+                .catchError((_) {}),
+          );
+        }
+      }
+    }
+
+    _orders.insert(0, order);
+    clearCart();
+
+    emitPushNotification(
+      title: 'Order ${order.id} Confirmed!',
+      body: 'We’ve received your order and queued it for packing.',
+      orderId: order.id,
+    );
+
+    _liveTrackingTimers[order.id]?.cancel();
+    _liveTrackingTimers[order.id] = Timer(const Duration(seconds: 5), () {
+      _liveTrackingTimers.remove(order.id);
+      advanceOrderStatus(order.id, OrderStatus.packed);
+    });
+
+    notifyListeners();
+    return (order: order, error: null);
+  }
+
+  Future<void> advanceOrderStatus(
+    String orderId, [
+    OrderStatus? targetStatus,
+  ]) async {
+    final idx = _orders.indexWhere((o) => o.id == orderId);
+    if (idx < 0) return;
+    final current = _orders[idx];
+
+    final next = targetStatus ?? _nextStatus(current.status);
+    if (next == null || next == current.status) return;
+
+    final note = switch (next) {
+      OrderStatus.placed => 'Order confirmed',
+      OrderStatus.packed => 'Quality verified & packed at fulfillment center',
+      OrderStatus.shipped => 'Handed off to courier (${current.trackingNumber})',
+      OrderStatus.outForDelivery => 'Courier is 1.2 miles away with your package',
+      OrderStatus.delivered => 'Delivered safely to ${current.shippingAddress.label}',
+      OrderStatus.returnRequested => 'Return pickup scheduled',
+      OrderStatus.returned => 'Item received & inspected at hub',
+      OrderStatus.refunded => 'Refund credited to original payment method',
+    };
+
+    int earnedPoints = current.pointsEarned;
+    if (next == OrderStatus.delivered && current.pointsEarned == 0) {
+      earnedPoints = current.total.floor().clamp(0, 100000);
+    }
+
+    final updated = current.copyWith(
+      status: next,
+      pointsEarned: earnedPoints,
+      estimatedDelivery: next == OrderStatus.delivered
+          ? 'Delivered just now'
+          : current.estimatedDelivery,
+      history: [
+        ...current.history,
+        OrderStatusEvent(
+          status: next,
+          timestamp: DateTime.now(),
+          note: note,
+        ),
+      ],
+    );
+
+    _orders[idx] = updated;
+
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('orders')
+          .doc(updated.id)
+          .set(updated.toMap(), SetOptions(merge: true))
+          .catchError((_) {});
+    }
+
+    // Credit Loyalty Points once when delivered
+    if (next == OrderStatus.delivered &&
+        current.pointsEarned == 0 &&
+        earnedPoints > 0) {
+      if (_currentUser?.uid == updated.userId) {
+        await updateUserProfile(
+          _currentUser!.copyWith(
+            rewardPoints: _currentUser!.rewardPoints + earnedPoints,
+          ),
+        );
+      } else if (_firebaseReady) {
+        unawaited(
+          FirebaseFirestore.instance
+              .collection('users')
+              .doc(updated.userId)
+              .set({
+                'rewardPoints': FieldValue.increment(earnedPoints),
+              }, SetOptions(merge: true))
+              .catchError((_) {}),
+        );
+      }
+    }
+
+    emitPushNotification(
+      title: '${updated.id}: ${next.label}',
+      body: (next == OrderStatus.delivered &&
+              current.pointsEarned == 0 &&
+              earnedPoints > 0)
+          ? '$note • +$earnedPoints SnapMart Reward Points earned!'
+          : note,
+      orderId: updated.id,
+    );
+    notifyListeners();
+  }
+
+  OrderStatus? _nextStatus(OrderStatus status) {
+    switch (status) {
+      case OrderStatus.placed:
+        return OrderStatus.packed;
+      case OrderStatus.packed:
+        return OrderStatus.shipped;
+      case OrderStatus.shipped:
+        return OrderStatus.outForDelivery;
+      case OrderStatus.outForDelivery:
+        return OrderStatus.delivered;
+      default:
+        return null;
+    }
+  }
+
+  Future<void> requestOrderReturn({
+    required String orderId,
+    required ReturnType type,
+    required String reason,
+    required String details,
+  }) async {
+    final idx = _orders.indexWhere((o) => o.id == orderId);
+    if (idx < 0) return;
+    final order = _orders[idx];
+    final req = ReturnRequest(
+      id: 'RET-${100 + (DateTime.now().millisecondsSinceEpoch % 899)}',
+      type: type,
+      reason: reason,
+      details: details,
+      status: type == ReturnType.refund
+          ? 'Instant Refund Initiated'
+          : 'Pickup Scheduled',
+      refundAmount: order.total,
+      createdAt: DateTime.now(),
+    );
+
+    final updated = order.copyWith(
+      status: OrderStatus.returnRequested,
+      returnRequest: req,
+      history: [
+        ...order.history,
+        OrderStatusEvent(
+          status: OrderStatus.returnRequested,
+          timestamp: DateTime.now(),
+          note: '${type.label}: $reason',
+        ),
+      ],
+    );
+    _orders[idx] = updated;
+
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('orders')
+          .doc(updated.id)
+          .set(updated.toMap(), SetOptions(merge: true))
+          .catchError((_) {});
+    }
+
+    emitPushNotification(
+      title: '${req.id} • ${type.label}',
+      body:
+          'Approved! ${formatPrice(order.total)} will be processed immediately after pickup.',
+      orderId: order.id,
+    );
+    notifyListeners();
+  }
+
+  Future<void> approveAndRefundReturn(String orderId) async {
+    final idx = _orders.indexWhere((o) => o.id == orderId);
+    if (idx < 0) return;
+    final order = _orders[idx];
+    final updatedReturn = order.returnRequest?.copyWith(status: 'Refunded');
+    final updated = order.copyWith(
+      status: OrderStatus.refunded,
+      returnRequest: updatedReturn,
+      history: [
+        ...order.history,
+        OrderStatusEvent(
+          status: OrderStatus.refunded,
+          timestamp: DateTime.now(),
+          note: 'Admin approved & issued full refund (${formatPrice(order.total)})',
+        ),
+      ],
+    );
+    _orders[idx] = updated;
+
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('orders')
+          .doc(updated.id)
+          .set(updated.toMap(), SetOptions(merge: true))
+          .catchError((_) {});
+    }
+
+    emitPushNotification(
+      title: 'Refund Issued • ${order.id}',
+      body: '${formatPrice(order.total)} credited back to your payment method.',
+      orderId: order.id,
+    );
+    notifyListeners();
+  }
+
+  Future<void> cancelOrder(String orderId) async {
+    final idx = _orders.indexWhere((o) => o.id == orderId);
+    if (idx < 0) return;
+    final order = _orders[idx];
+    if (order.status != OrderStatus.placed &&
+        order.status != OrderStatus.packed) {
+      return;
+    }
+
+    _liveTrackingTimers[orderId]?.cancel();
+    _liveTrackingTimers.remove(orderId);
+
+    // Restore stock for cancelled order items
+    for (final item in order.items) {
+      final pIdx = _products.indexWhere((p) => p.id == item.product.id);
+      if (pIdx >= 0) {
+        final p = _products[pIdx];
+        final restored = p.copyWith(stock: p.stock + item.quantity);
+        _products[pIdx] = restored;
+        if (_firebaseReady) {
+          unawaited(
+            FirebaseFirestore.instance
+                .collection('products')
+                .doc(restored.id)
+                .set({'stock': restored.stock}, SetOptions(merge: true))
+                .catchError((_) {}),
+          );
+        }
+      }
+    }
+
+    final updated = order.copyWith(
+      status: OrderStatus.refunded,
+      estimatedDelivery: 'Cancelled & Refunded',
+      history: [
+        ...order.history,
+        OrderStatusEvent(
+          status: OrderStatus.refunded,
+          timestamp: DateTime.now(),
+          note: 'Cancelled by shopper before shipment — full refund initiated',
+        ),
+      ],
+    );
+    _orders[idx] = updated;
+
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('orders')
+          .doc(updated.id)
+          .set(updated.toMap(), SetOptions(merge: true))
+          .catchError((_) {});
+    }
+
+    // Refund any redeemed loyalty points when order is cancelled before shipment
+    if (order.pointsRedeemed > 0 && _currentUser?.uid == order.userId) {
+      await updateUserProfile(
+        _currentUser!.copyWith(
+          rewardPoints: _currentUser!.rewardPoints + order.pointsRedeemed,
+        ),
+      );
+    }
+
+    emitPushNotification(
+      title: 'Order ${order.id} Cancelled',
+      body: '${formatPrice(order.total)} will be refunded to ${order.paymentMethod}.',
+      orderId: order.id,
+    );
+    notifyListeners();
+  }
+
+  int reorderItems(OrderModel order) {
+    int added = 0;
+    for (final item in order.items) {
+      final live = liveProductFor(item.product);
+      if (live.stock > 0) {
+        addToCart(
+          live,
+          variant: item.selectedVariant,
+          quantity: item.quantity.clamp(1, live.stock),
+        );
+        added++;
+      }
+    }
+    return added;
+  }
+
+  // ==================== REVIEWS ====================
+
+  List<ProductReview> reviewsForProduct(String productId) => _reviews
+      .where((r) => r.productId == productId)
+      .toList()
+    ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+  Future<void> addProductReview({
+    required String productId,
+    required int rating,
+    required String comment,
+    String? photoBase64,
+  }) async {
+    final user = _currentUser;
+    if (user == null) return;
+    final review = ProductReview(
+      id: 'rev-${_uuid.v4().substring(0, 8)}',
+      productId: productId,
+      userId: user.uid,
+      userName: user.name,
+      rating: rating,
+      comment: comment.trim(),
+      createdAt: DateTime.now(),
+      photoBase64: photoBase64,
+    );
+    _reviews.insert(0, review);
+    if (_firebaseReady) {
+      unawaited(
+        FirebaseFirestore.instance
+            .collection('reviews')
+            .doc(review.id)
+            .set(review.toMap())
+            .catchError((_) {}),
+      );
+    }
+
+    final pIdx = _products.indexWhere((p) => p.id == productId);
+    if (pIdx >= 0) {
+      final p = _products[pIdx];
+      final prodReviews = reviewsForProduct(productId);
+      final avg = prodReviews.isEmpty
+          ? p.rating
+          : prodReviews.map((r) => r.rating).reduce((a, b) => a + b) /
+              prodReviews.length;
+      final updatedProd = p.copyWith(
+        rating: double.parse(avg.toStringAsFixed(1)),
+        reviewCount: p.reviewCount + 1,
+      );
+      _products[pIdx] = updatedProd;
+      if (_firebaseReady) {
+        unawaited(
+          FirebaseFirestore.instance
+              .collection('products')
+              .doc(updatedProd.id)
+              .set(updatedProd.toMap(), SetOptions(merge: true))
+              .catchError((_) {}),
+        );
+      }
+    }
+    notifyListeners();
+  }
+
+  void incrementHelpfulReview(String reviewId) {
+    final idx = _reviews.indexWhere((r) => r.id == reviewId);
+    if (idx < 0) return;
+    final nextCount = _reviews[idx].helpfulCount + 1;
+    _reviews[idx] = _reviews[idx].copyWith(helpfulCount: nextCount);
+    if (_firebaseReady) {
+      unawaited(
+        FirebaseFirestore.instance
+            .collection('reviews')
+            .doc(reviewId)
+            .set({'helpfulCount': nextCount}, SetOptions(merge: true))
+            .catchError((_) {}),
+      );
+    }
+    notifyListeners();
+  }
+
+  // ==================== ADMIN PRODUCT CRUD ====================
+
+  Future<void> _notifyRestockIfNeeded(int previousStock, Product product) async {
+    if (previousStock > 0 || product.stock <= 0) return;
+    final user = _currentUser;
+    if (user != null && user.restockAlertIds.contains(product.id)) {
+      final updatedAlerts =
+          user.restockAlertIds.where((id) => id != product.id).toList();
+      await updateUserProfile(user.copyWith(restockAlertIds: updatedAlerts));
+      emitPushNotification(
+        title: 'Back in Stock: ${product.name}',
+        body: '${product.stock} units just arrived — grab yours now!',
+      );
+    }
+  }
+
+  Future<void> upsertProduct(Product product) async {
+    final idx = _products.indexWhere((p) => p.id == product.id);
+    final prevStock = idx >= 0 ? _products[idx].stock : 0;
+    if (idx >= 0) {
+      _products[idx] = product;
+    } else {
+      _products.insert(0, product);
+    }
+
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('products')
+          .doc(product.id)
+          .set(product.toMap())
+          .catchError((_) {});
+    }
+    await _notifyRestockIfNeeded(prevStock, product);
+    notifyListeners();
+  }
+
+  Future<void> importCatalog50() async {
+    final batchItems = Catalog50.buildAll();
+    if (_firebaseReady) {
+      final batch = FirebaseFirestore.instance.batch();
+      final col = FirebaseFirestore.instance.collection('products');
+      for (final p in batchItems) {
+        batch.set(col.doc(p.id), p.toMap());
+      }
+      await batch.commit();
+    }
+    _products = List<Product>.from(batchItems);
+    notifyListeners();
+  }
+
+  Future<void> clearAllProducts() async {
+    if (_firebaseReady) {
+      final col = FirebaseFirestore.instance.collection('products');
+      final snap = await col.get();
+      if (snap.docs.isNotEmpty) {
+        final batch = FirebaseFirestore.instance.batch();
+        for (final doc in snap.docs) {
+          batch.delete(doc.reference);
+        }
+        await batch.commit();
+      }
+    }
+    _products = [];
+    _cart.clear();
+    _wishlistIds.clear();
+    _persistCart();
+    await _prefs?.setStringList('wishlist_ids', []);
+    notifyListeners();
+  }
+
+  Future<void> deleteProduct(String productId) async {
+    _products.removeWhere((p) => p.id == productId);
+    _cart.removeWhere((c) => c.product.id == productId);
+    _wishlistIds.remove(productId);
+    _persistCart();
+    await _prefs?.setStringList('wishlist_ids', _wishlistIds.toList());
+
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('products')
+          .doc(productId)
+          .delete()
+          .catchError((_) {});
+    }
+    notifyListeners();
+  }
+
+  Future<void> quickAdjustStock(String productId, int delta) async {
+    final idx = _products.indexWhere((p) => p.id == productId);
+    if (idx < 0) return;
+    final p = _products[idx];
+    final prevStock = p.stock;
+    final nextStock = (p.stock + delta).clamp(0, 99999);
+    final updated = p.copyWith(stock: nextStock);
+    _products[idx] = updated;
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('products')
+          .doc(updated.id)
+          .set({'stock': nextStock}, SetOptions(merge: true))
+          .catchError((_) {});
+    }
+    await _notifyRestockIfNeeded(prevStock, updated);
+    notifyListeners();
+  }
+
+  Future<int> applyCategoryDiscount({
+    required String category,
+    required double discountPercent,
+  }) async {
+    final pct = discountPercent.clamp(1.0, 80.0);
+    int count = 0;
+    final batch = _firebaseReady ? FirebaseFirestore.instance.batch() : null;
+    final col = _firebaseReady
+        ? FirebaseFirestore.instance.collection('products')
+        : null;
+
+    for (int i = 0; i < _products.length; i++) {
+      final p = _products[i];
+      if (category != 'All' && p.category != category) continue;
+      final base = p.originalPrice ?? p.price;
+      final discounted = double.parse((base * (1 - pct / 100)).toStringAsFixed(2));
+      final updated = p.copyWith(originalPrice: base, price: discounted);
+      _products[i] = updated;
+      batch?.set(col!.doc(updated.id), updated.toMap());
+      count++;
+    }
+    if (count > 0 && batch != null) {
+      await batch.commit().catchError((_) {});
+    }
+    notifyListeners();
+    return count;
+  }
+
+  Future<int> clearCategoryDiscount(String category) async {
+    int count = 0;
+    final batch = _firebaseReady ? FirebaseFirestore.instance.batch() : null;
+    final col = _firebaseReady
+        ? FirebaseFirestore.instance.collection('products')
+        : null;
+
+    for (int i = 0; i < _products.length; i++) {
+      final p = _products[i];
+      if (category != 'All' && p.category != category) continue;
+      if (p.originalPrice != null && p.originalPrice! > p.price) {
+        final restored = Product(
+          id: p.id,
+          name: p.name,
+          brand: p.brand,
+          category: p.category,
+          description: p.description,
+          price: p.originalPrice!,
+          originalPrice: null,
+          imageUrl: p.imageUrl,
+          localImageBase64: p.localImageBase64,
+          variants: p.variants,
+          stock: p.stock,
+          rating: p.rating,
+          reviewCount: p.reviewCount,
+          deliveryTag: p.deliveryTag,
+          tags: p.tags,
+          isFeatured: p.isFeatured,
+          createdAt: p.createdAt,
+        );
+        _products[i] = restored;
+        batch?.set(col!.doc(restored.id), restored.toMap());
+        count++;
+      }
+    }
+    if (count > 0 && batch != null) {
+      await batch.commit().catchError((_) {});
+    }
+    notifyListeners();
+    return count;
+  }
+
+  // ==================== ADMIN PROMOS, BANNERS, USERS & FULFILLMENT ====================
+
+  Future<void> upsertPromo(PromoCodeModel promo) async {
+    final idx = _promos.indexWhere((p) => p.id == promo.id);
+    if (idx >= 0) {
+      _promos[idx] = promo;
+    } else {
+      _promos.insert(0, promo);
+    }
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('promos')
+          .doc(promo.id)
+          .set(promo.toMap())
+          .catchError((_) {});
+    }
+    notifyListeners();
+  }
+
+  Future<void> togglePromoActive(String promoId, bool active) async {
+    final idx = _promos.indexWhere((p) => p.id == promoId);
+    if (idx < 0) return;
+    _promos[idx] = _promos[idx].copyWith(isActive: active);
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('promos')
+          .doc(promoId)
+          .set({'isActive': active}, SetOptions(merge: true))
+          .catchError((_) {});
+    }
+    notifyListeners();
+  }
+
+  Future<void> deletePromo(String promoId) async {
+    _promos.removeWhere((p) => p.id == promoId);
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('promos')
+          .doc(promoId)
+          .delete()
+          .catchError((_) {});
+    }
+    notifyListeners();
+  }
+
+  Future<void> upsertBanner(HeroBannerModel banner) async {
+    final idx = _banners.indexWhere((b) => b.id == banner.id);
+    if (idx >= 0) {
+      _banners[idx] = banner;
+    } else {
+      _banners.add(banner);
+    }
+    _banners.sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('banners')
+          .doc(banner.id)
+          .set(banner.toMap())
+          .catchError((_) {});
+    }
+    notifyListeners();
+  }
+
+  Future<void> deleteBanner(String bannerId) async {
+    _banners.removeWhere((b) => b.id == bannerId);
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('banners')
+          .doc(bannerId)
+          .delete()
+          .catchError((_) {});
+    }
+    notifyListeners();
+  }
+
+  Future<void> moveBannerOrder(String bannerId, int delta) async {
+    _banners.sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
+    final idx = _banners.indexWhere((b) => b.id == bannerId);
+    if (idx < 0) return;
+    final target = (idx + delta).clamp(0, _banners.length - 1);
+    if (target == idx) return;
+    final moved = _banners.removeAt(idx);
+    _banners.insert(target, moved);
+
+    final batch = _firebaseReady ? FirebaseFirestore.instance.batch() : null;
+    final col = _firebaseReady
+        ? FirebaseFirestore.instance.collection('banners')
+        : null;
+    for (int i = 0; i < _banners.length; i++) {
+      _banners[i] = _banners[i].copyWith(orderIndex: i);
+      batch?.set(col!.doc(_banners[i].id), {'orderIndex': i}, SetOptions(merge: true));
+    }
+    await batch?.commit().catchError((_) {});
+    notifyListeners();
+  }
+
+  Future<void> updateOrderAdmin(
+    String orderId, {
+    required OrderStatus status,
+    String? trackingNumber,
+    String? estimatedDelivery,
+    String? customNote,
+  }) async {
+    final idx = _orders.indexWhere((o) => o.id == orderId);
+    if (idx < 0) return;
+    final current = _orders[idx];
+    final note = (customNote != null && customNote.trim().isNotEmpty)
+        ? customNote.trim()
+        : 'Updated by Admin to ${status.label}';
+
+    final updatedReturn = switch (status) {
+      OrderStatus.returned =>
+        current.returnRequest?.copyWith(status: 'Item Received'),
+      OrderStatus.refunded =>
+        current.returnRequest?.copyWith(status: 'Refunded'),
+      OrderStatus.returnRequested =>
+        current.returnRequest?.copyWith(status: 'Approved'),
+      _ => current.returnRequest,
+    };
+
+    final updated = current.copyWith(
+      status: status,
+      returnRequest: updatedReturn,
+      trackingNumber: (trackingNumber != null && trackingNumber.trim().isNotEmpty)
+          ? trackingNumber.trim()
+          : current.trackingNumber,
+      estimatedDelivery:
+          (estimatedDelivery != null && estimatedDelivery.trim().isNotEmpty)
+              ? estimatedDelivery.trim()
+              : (status == OrderStatus.delivered
+                  ? 'Delivered'
+                  : current.estimatedDelivery),
+      history: [
+        ...current.history,
+        OrderStatusEvent(
+          status: status,
+          timestamp: DateTime.now(),
+          note: note,
+        ),
+      ],
+    );
+    _orders[idx] = updated;
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('orders')
+          .doc(updated.id)
+          .set(updated.toMap(), SetOptions(merge: true))
+          .catchError((_) {});
+    }
+    emitPushNotification(
+      title: '${updated.id}: ${status.label}',
+      body: note,
+      orderId: updated.id,
+    );
+    notifyListeners();
+  }
+
+  Future<void> setUserDisabled(String uid, bool disabled) async {
+    final idx = _allUsers.indexWhere((u) => u.uid == uid);
+    if (idx >= 0) {
+      _allUsers[idx] = _allUsers[idx].copyWith(isDisabled: disabled);
+    }
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .set({'isDisabled': disabled}, SetOptions(merge: true))
+          .catchError((_) {});
+    }
+    notifyListeners();
+  }
+
+  Future<void> setUserRole(String uid, AppRole role) async {
+    final idx = _allUsers.indexWhere((u) => u.uid == uid);
+    if (idx >= 0) {
+      _allUsers[idx] = _allUsers[idx].copyWith(role: role);
+    }
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .set({'role': role.name}, SetOptions(merge: true))
+          .catchError((_) {});
+    }
+    notifyListeners();
+  }
+
+  String generateOrdersCsv() {
+    final buf = StringBuffer(
+      'OrderID,Customer,Email,Status,Subtotal,Discount,Shipping,Tax,Total,Tracking,CreatedAt\n',
+    );
+    for (final o in _orders) {
+      buf.writeln(
+        '"${o.id}","${o.userName}","${o.userEmail}","${o.status.label}",'
+        '${o.subtotal.toStringAsFixed(2)},${o.discount.toStringAsFixed(2)},'
+        '${o.shippingFee.toStringAsFixed(2)},${o.tax.toStringAsFixed(2)},'
+        '${o.total.toStringAsFixed(2)},"${o.trackingNumber}","${o.createdAt.toIso8601String()}"',
+      );
+    }
+    return buf.toString();
+  }
+
+  String generateInventoryCsv() {
+    final buf = StringBuffer(
+      'ProductID,Name,Brand,Category,Price,OriginalPrice,Stock,DeliveryTag,Rating\n',
+    );
+    for (final p in _products) {
+      buf.writeln(
+        '"${p.id}","${p.name.replaceAll('"', '""')}","${p.brand}","${p.category}",'
+        '${p.price.toStringAsFixed(2)},${p.originalPrice?.toStringAsFixed(2) ?? ''},'
+        '${p.stock},"${p.deliveryTag}",${p.rating}',
+      );
+    }
+    return buf.toString();
+  }
+
+  // ==================== NOTIFICATIONS ====================
+
+  void emitPushNotification({
+    required String title,
+    required String body,
+    String? orderId,
+    bool isPromo = false,
+  }) {
+    if (_currentUser != null) {
+      if (isPromo && !_currentUser!.promoAlerts) return;
+      if (!isPromo && !_currentUser!.pushOrderUpdates) return;
+    }
+    final item = PushNotificationItem(
+      id: _uuid.v4(),
+      title: title,
+      body: body,
+      timestamp: DateTime.now(),
+      orderId: orderId,
+    );
+    _notifications.insert(0, item);
+    _activePushBanner = item;
+    _bannerTimer?.cancel();
+    _bannerTimer = Timer(const Duration(seconds: 4), () {
+      _activePushBanner = null;
+      notifyListeners();
+    });
+    notifyListeners();
+  }
+
+  // ==================== TWO-FACTOR EMAIL OTP ====================
+
+  /// Sends a 6-digit OTP email through Google Apps Script Webhook (free),
+  /// EmailJS REST API (free tier), or falls back cleanly with an exact setup error.
+  Future<({bool emailQueued, String? error})> requestTwoFactorEmailOtp() async {
+    final user = _currentUser;
+    if (user == null || user.email.trim().isEmpty) {
+      return (
+        emailQueued: false,
+        error: 'No verified email found for your account.',
+      );
+    }
+
+    final rng = Random.secure();
+    final code = (100000 + rng.nextInt(900000)).toString();
+    _twoFactorCode = code;
+    _twoFactorExpiry = DateTime.now().add(const Duration(minutes: 5));
+    _twoFactorAttemptsLeft = 3;
+
+    return _dispatchOtpEmail(
+      toEmail: user.email.trim(),
+      toName: user.name.trim(),
+      code: code,
+    );
+  }
+
+  /// Admin helper to test real OTP email delivery right from Settings.
+  Future<({bool sent, String? error})> sendTestEmailOtp(String toEmail) async {
+    final rng = Random.secure();
+    final code = (100000 + rng.nextInt(900000)).toString();
+    final res = await _dispatchOtpEmail(
+      toEmail: toEmail.trim(),
+      toName: _currentUser?.name ?? 'Admin',
+      code: code,
+    );
+    return (sent: res.emailQueued, error: res.error);
+  }
+
+  Future<({bool emailQueued, String? error})> _dispatchOtpEmail({
+    required String toEmail,
+    required String toName,
+    required String code,
+  }) async {
+    final subject = '$_storeName Checkout Verification Code: $code';
+    final plainText =
+        'Your $_storeName 2-step checkout verification code is $code. '
+        'It expires in 5 minutes. Do not share this code with anyone.';
+    final htmlBody =
+        '<div style="font-family:sans-serif;padding:16px">'
+        '<h2>$_storeName 2-Step Verification</h2>'
+        '<p>Hi $toName,</p>'
+        '<p>Use the verification code below to authorize your checkout:</p>'
+        '<p style="font-size:28px;font-weight:bold;letter-spacing:6px">$code</p>'
+        '<p style="color:#666">This code expires in 5 minutes.</p>'
+        '</div>';
+
+    if (toEmail.trim().isEmpty || !toEmail.contains('@')) {
+      return (
+        emailQueued: false,
+        error: 'Invalid recipient email address for 2FA verification.',
+      );
+    }
+
+    // 1) Free Google Apps Script Web App Webhook (uses text/plain to avoid Web CORS preflight)
+    if (_emailOtpWebhookUrl.trim().isNotEmpty) {
+      final cleanUrl = _normalizeAppsScriptUrl(_emailOtpWebhookUrl);
+      if (!cleanUrl.startsWith('https://script.google.com/macros/s/') ||
+          !cleanUrl.endsWith('/exec')) {
+        return (
+          emailQueued: false,
+          error:
+              'Invalid Apps Script URL. It must start with https://script.google.com/macros/s/ and end with /exec (from Deploy -> Web app).',
+        );
+      }
+      try {
+        final uri = Uri.parse(cleanUrl);
+        var resp = await http
+            .post(
+              uri,
+              headers: const {'Content-Type': 'text/plain; charset=utf-8'},
+              body: jsonEncode({
+                'to': toEmail,
+                'name': toName,
+                'code': code,
+                'storeName': _storeName,
+                'subject': subject,
+                'text': plainText,
+                'html': htmlBody,
+              }),
+            )
+            .timeout(const Duration(seconds: 20));
+
+        // Google Apps Script returns 302 -> script.googleusercontent.com/macros/echo
+        // when returning ContentService JSON; dart:http does not auto-follow POST redirects.
+        int redirects = 0;
+        while (!kIsWeb &&
+            redirects < 3 &&
+            (resp.statusCode == 301 ||
+                resp.statusCode == 302 ||
+                resp.statusCode == 303 ||
+                resp.statusCode == 307 ||
+                resp.statusCode == 308)) {
+          final location = resp.headers['location'];
+          if (location == null || location.isEmpty) break;
+          resp = await http
+              .get(Uri.parse(location))
+              .timeout(const Duration(seconds: 20));
+          redirects++;
+        }
+
+        if (resp.statusCode >= 200 && resp.statusCode < 400) {
+          final rawBody = resp.body.trim();
+          final bodyLower = rawBody.toLowerCase();
+
+          // Check structured JSON response from Apps Script when available
+          if (rawBody.startsWith('{')) {
+            try {
+              final decoded = jsonDecode(rawBody);
+              if (decoded is Map) {
+                if (decoded['ok'] == false || decoded['error'] != null) {
+                  return (
+                    emailQueued: false,
+                    error:
+                        'Apps Script error: ${decoded['error'] ?? 'Email was not sent.'}',
+                  );
+                }
+                return (emailQueued: true, error: null);
+              }
+            } catch (_) {}
+          }
+
+          if (bodyLower.contains('<!doctype html') ||
+              bodyLower.contains('<html')) {
+            // Extract real runtime exception from Apps Script HTML error page
+            // (e.g. quota exceeded, invalid recipient, MailApp permission error).
+            final match = RegExp(
+              r'<div[^>]*monospace[^>]*>([\s\S]*?)</div>',
+              caseSensitive: false,
+            ).firstMatch(rawBody);
+            if (match != null) {
+              final msg = match
+                  .group(1)!
+                  .replaceAll(RegExp(r'<[^>]+>'), '')
+                  .replaceAll('&quot;', '"')
+                  .replaceAll('&#39;', "'")
+                  .replaceAll('&lt;', '<')
+                  .replaceAll('&gt;', '>')
+                  .replaceAll('&amp;', '&')
+                  .trim();
+              return (
+                emailQueued: false,
+                error: 'Google Apps Script error: $msg',
+              );
+            }
+            if (bodyLower.contains('accounts.google.com') ||
+                bodyLower.contains('sorry, unable to open the file')) {
+              return (
+                emailQueued: false,
+                error:
+                    'Google Apps Script returned a login/permission page. Redeploy with "Execute as: Me" and "Who has access: Anyone".',
+              );
+            }
+            return (
+              emailQueued: false,
+              error:
+                  'Google Apps Script returned an unexpected HTML page instead of JSON confirmation.',
+            );
+          }
+          return (emailQueued: true, error: null);
+        }
+        return (
+          emailQueued: false,
+          error:
+              'Apps Script email failed (HTTP ${resp.statusCode}). Check deployment permissions ("Anyone").',
+        );
+      } catch (e) {
+        return (
+          emailQueued: false,
+          error:
+              'Could not reach Google Apps Script URL ($e). Ensure "Who has access" is set to "Anyone" (personal @gmail.com account).',
+        );
+      }
+    }
+
+    // 2) Free EmailJS REST API
+    if (_emailJsServiceId.trim().isNotEmpty &&
+        _emailJsTemplateId.trim().isNotEmpty &&
+        _emailJsPublicKey.trim().isNotEmpty) {
+      try {
+        final resp = await http
+            .post(
+              Uri.parse('https://api.emailjs.com/api/v1.0/email/send'),
+              headers: const {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'service_id': _emailJsServiceId.trim(),
+                'template_id': _emailJsTemplateId.trim(),
+                'user_id': _emailJsPublicKey.trim(),
+                'template_params': {
+                  'to_email': toEmail,
+                  'email': toEmail,
+                  'to_name': toName,
+                  'otp_code': code,
+                  'passcode': code,
+                  'code': code,
+                  'store_name': _storeName,
+                },
+              }),
+            )
+            .timeout(const Duration(seconds: 12));
+        if (resp.statusCode >= 200 && resp.statusCode < 300) {
+          return (emailQueued: true, error: null);
+        }
+        return (
+          emailQueued: false,
+          error: 'EmailJS failed (HTTP ${resp.statusCode}): ${resp.body}',
+        );
+      } catch (e) {
+        return (
+          emailQueued: false,
+          error: 'Could not reach EmailJS API: $e',
+        );
+      }
+    }
+
+    // 3) Fallback queue to Firestore `mail` collection + explicit setup message
+    if (_firebaseReady) {
+      unawaited(
+        FirebaseFirestore.instance
+            .collection('mail')
+            .add({
+              'to': [toEmail],
+              'message': {
+                'subject': subject,
+                'text': plainText,
+                'html': htmlBody,
+              },
+              'createdAt': FieldValue.serverTimestamp(),
+            })
+            .then((_) {})
+            .catchError((_) {}),
+      );
+    }
+    return (
+      emailQueued: false,
+      error:
+          'Email sender not connected yet. Admin must set a Google Apps Script URL or EmailJS key in Profile > Admin Store Operations.',
+    );
+  }
+
+  /// Strictly validates the entered 6-digit code against the active issued challenge.
+  /// Returns null on exact match; returns an error message otherwise.
+  String? verifyTwoFactorEmailOtp(String enteredCode) {
+    final trimmed = enteredCode.trim();
+    if (!RegExp(r'^\d{6}$').hasMatch(trimmed)) {
+      return 'Enter a valid 6-digit verification code';
+    }
+    if (_twoFactorCode == null || _twoFactorExpiry == null) {
+      return 'No active verification code. Tap Resend Code to get a new code.';
+    }
+    if (DateTime.now().isAfter(_twoFactorExpiry!)) {
+      _twoFactorCode = null;
+      _twoFactorExpiry = null;
+      _twoFactorAttemptsLeft = 0;
+      return 'Verification code expired. Please request a new code.';
+    }
+    if (trimmed != _twoFactorCode) {
+      _twoFactorAttemptsLeft--;
+      if (_twoFactorAttemptsLeft <= 0) {
+        _twoFactorCode = null;
+        _twoFactorExpiry = null;
+        return 'Too many incorrect attempts. Request a new code to continue.';
+      }
+      return 'Incorrect verification code. $_twoFactorAttemptsLeft attempt(s) remaining.';
+    }
+
+    // Consume single-use OTP on match
+    _twoFactorCode = null;
+    _twoFactorExpiry = null;
+    _twoFactorAttemptsLeft = 0;
+    return null;
+  }
+
+  void dismissPushBanner() {
+    _bannerTimer?.cancel();
+    _activePushBanner = null;
+    notifyListeners();
+  }
+
+  void markAllNotificationsRead() {
+    for (int i = 0; i < _notifications.length; i++) {
+      _notifications[i] = _notifications[i].copyWith(isRead: true);
+    }
+    notifyListeners();
+  }
+
+  // ==================== 24/7 CUSTOMER SUPPORT ====================
+
+  Future<void> sendSupportMessage(String text) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+
+    final user = _currentUser;
+    final userMsg = SupportMessage(
+      id: _uuid.v4(),
+      isUser: true,
+      senderLabel: user?.name ?? 'You',
+      userId: user?.uid ?? '',
+      userName: user?.name ?? 'Shopper',
+      text: trimmed,
+      timestamp: DateTime.now(),
+    );
+    if (_firebaseReady && user != null) {
+      await FirebaseFirestore.instance
+          .collection('support_chats')
+          .doc(userMsg.id)
+          .set(userMsg.toMap())
+          .catchError((_) {});
+    } else {
+      _supportMessages.add(userMsg);
+      notifyListeners();
+    }
+
+    if (!_liveAgentJoined) {
+      Future.delayed(const Duration(milliseconds: 550), () async {
+        final reply = _generateContextualSupportReply(trimmed);
+        if (_firebaseReady && user != null) {
+          await FirebaseFirestore.instance
+              .collection('support_chats')
+              .doc(reply.id)
+              .set(reply.toMap())
+              .catchError((_) {});
+        } else {
+          _supportMessages.add(reply);
+          notifyListeners();
+        }
+      });
+    }
+  }
+
+  Future<void> adminReplySupportChat({
+    required String userId,
+    required String userName,
+    required String text,
+  }) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+    final msg = SupportMessage(
+      id: _uuid.v4(),
+      isUser: false,
+      isAdminAgent: true,
+      senderLabel: '${_currentUser?.name ?? 'Admin'} • Live Specialist',
+      userId: userId,
+      userName: userName,
+      text: trimmed,
+      timestamp: DateTime.now(),
+    );
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('support_chats')
+          .doc(msg.id)
+          .set(msg.toMap())
+          .catchError((_) {});
+    } else {
+      _remoteSupportChats.add(msg);
+    }
+    notifyListeners();
+  }
+
+  void connectLiveAgent() {
+    _liveAgentJoined = true;
+    final msg = SupportMessage(
+      id: _uuid.v4(),
+      isUser: false,
+      isAdminAgent: true,
+      senderLabel: 'Live Support Queue',
+      userId: _currentUser?.uid ?? '',
+      userName: _currentUser?.name ?? 'Shopper',
+      text:
+          'Hi ${_currentUser?.name.split(' ').first ?? 'there'}! Your live chat thread is now visible in our Admin Support Desk. Send your message and a specialist will reply right here.',
+      timestamp: DateTime.now(),
+      quickReplies: const [
+        'Speed up my delivery',
+        'Help with a return',
+      ],
+    );
+    if (_firebaseReady && _currentUser != null) {
+      unawaited(
+        FirebaseFirestore.instance
+            .collection('support_chats')
+            .doc(msg.id)
+            .set(msg.toMap())
+            .catchError((_) {}),
+      );
+    } else {
+      _supportMessages.add(msg);
+    }
+    notifyListeners();
+  }
+
+  Future<void> submitSupportTicket({
+    required String channel,
+    required String subject,
+    required String message,
+  }) async {
+    final ticket = SupportTicket(
+      id: 'TCK-${1000 + (DateTime.now().millisecondsSinceEpoch % 8999)}',
+      channel: channel,
+      subject: subject.trim(),
+      message: message.trim(),
+      status: 'Open',
+      createdAt: DateTime.now(),
+      userId: _currentUser?.uid ?? '',
+      userName: _currentUser?.name ?? 'Shopper',
+      userEmail: _currentUser?.email ?? '',
+    );
+    _supportTickets.insert(0, ticket);
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('support_tickets')
+          .doc(ticket.id)
+          .set(ticket.toMap())
+          .catchError((_) {});
+    }
+    notifyListeners();
+  }
+
+  Future<void> replyToTicket({
+    required String ticketId,
+    required String status,
+    required String reply,
+  }) async {
+    final idx = _supportTickets.indexWhere((t) => t.id == ticketId);
+    if (idx < 0) return;
+    final updated = _supportTickets[idx].copyWith(
+      status: status,
+      adminReply: reply.trim(),
+    );
+    _supportTickets[idx] = updated;
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('support_tickets')
+          .doc(ticketId)
+          .set(updated.toMap(), SetOptions(merge: true))
+          .catchError((_) {});
+    }
+    notifyListeners();
+  }
+
+  SupportMessage _generateContextualSupportReply(String input) {
+    final lower = input.toLowerCase();
+    final sender = _liveAgentJoined ? 'Maya • Live Specialist' : 'SnapMart AI Assistant';
+    final uid = _currentUser?.uid ?? '';
+    final uName = _currentUser?.name ?? 'Shopper';
+
+    if (lower.contains('track') || lower.contains('order') || lower.contains('where')) {
+      final userOrders = currentUserOrders;
+      if (userOrders.isEmpty) {
+        return SupportMessage(
+          id: _uuid.v4(),
+          isUser: false,
+          userId: uid,
+          userName: uName,
+          senderLabel: sender,
+          text:
+              'You have no active orders yet. Add any item to your bag and check out to unlock real-time tracking & push alerts!',
+          timestamp: DateTime.now(),
+          quickReplies: const ['Any promo codes?', 'Recommend tech gear'],
+        );
+      }
+      final latest = userOrders.first;
+      return SupportMessage(
+        id: _uuid.v4(),
+        isUser: false,
+        userId: uid,
+        userName: uName,
+        senderLabel: sender,
+        text:
+            'Your latest order ${latest.id} is currently "${latest.status.label}".\nTracking: ${latest.trackingNumber}\nETA: ${latest.estimatedDelivery}',
+        timestamp: DateTime.now(),
+        quickReplies: const ['How do returns work?', 'Connect live agent'],
+      );
+    }
+
+    if (lower.contains('promo') || lower.contains('discount') || lower.contains('code')) {
+      final promosText = activePromos.isEmpty
+          ? 'No active promo codes right now. Check back soon!'
+          : activePromos
+              .map((p) =>
+                  '• ${p.code} — ${p.discountType == PromoDiscountType.percent ? '${p.value.toStringAsFixed(0)}% off' : '${formatPrice(p.value)} off'} (${p.title})')
+              .join('\n');
+      return SupportMessage(
+        id: _uuid.v4(),
+        isUser: false,
+        userId: uid,
+        userName: uName,
+        senderLabel: sender,
+        text:
+            'Active promo codes:\n$promosText\nPlus free shipping on orders over ${formatPrice(_freeShippingThreshold)}!',
+        timestamp: DateTime.now(),
+      );
+    }
+
+    if (lower.contains('return') || lower.contains('refund') || lower.contains('exchange')) {
+      return SupportMessage(
+        id: _uuid.v4(),
+        isUser: false,
+        userId: uid,
+        userName: uName,
+        senderLabel: sender,
+        text:
+            'Returns & exchanges take 30 seconds! Open Orders -> select a delivered order -> tap "Return / Exchange / Refund" for free doorstep pickup and instant refund.',
+        timestamp: DateTime.now(),
+      );
+    }
+
+    if (lower.contains('recommend') || lower.contains('tech') || lower.contains('suggest')) {
+      final top = _products.take(2).map((p) => '• ${p.name} (${formatPrice(p.price)})').join('\n');
+      return SupportMessage(
+        id: _uuid.v4(),
+        isUser: false,
+        userId: uid,
+        userName: uName,
+        senderLabel: sender,
+        text: 'Top customer favorites right now:\n$top',
+        timestamp: DateTime.now(),
+      );
+    }
+
+    if (lower.contains('agent') || lower.contains('human') || lower.contains('live')) {
+      _liveAgentJoined = true;
+      return SupportMessage(
+        id: _uuid.v4(),
+        isUser: false,
+        isAdminAgent: true,
+        userId: uid,
+        userName: uName,
+        senderLabel: 'Live Support Queue',
+        text:
+            'You’re connected to live support! Tell us your order ID or question and an Admin specialist will reply here.',
+        timestamp: DateTime.now(),
+      );
+    }
+
+    return SupportMessage(
+      id: _uuid.v4(),
+      isUser: false,
+      userId: uid,
+      userName: uName,
+      senderLabel: sender,
+      text:
+          'Got it! I’ve noted your message: "$input". Would you like me to check your latest order, share promo codes, or connect a live specialist?',
+      timestamp: DateTime.now(),
+      quickReplies: const [
+        'Track my latest order',
+        'Any promo codes?',
+        'Connect live agent',
+      ],
+    );
+  }
+
+  void _persistCart() {
+    _prefs?.setString(
+      'cart_items',
+      jsonEncode(_cart.map((c) => c.toMap()).toList()),
+    );
+  }
+
+  @override
+  void dispose() {
+    _bannerTimer?.cancel();
+    for (final timer in _liveTrackingTimers.values) {
+      timer.cancel();
+    }
+    _liveTrackingTimers.clear();
+    _productsSub?.cancel();
+    _ordersSub?.cancel();
+    _reviewsSub?.cancel();
+    _promosSub?.cancel();
+    _bannersSub?.cancel();
+    _ticketsSub?.cancel();
+    _chatsSub?.cancel();
+    _usersSub?.cancel();
+    _storeConfigSub?.cancel();
+    super.dispose();
+  }
+}

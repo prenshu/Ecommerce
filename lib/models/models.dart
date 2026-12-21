@@ -1,0 +1,1123 @@
+import 'package:flutter/foundation.dart';
+
+enum AppRole { user, admin }
+
+enum OrderStatus {
+  placed,
+  packed,
+  shipped,
+  outForDelivery,
+  delivered,
+  returnRequested,
+  returned,
+  refunded,
+}
+
+extension OrderStatusX on OrderStatus {
+  String get label {
+    switch (this) {
+      case OrderStatus.placed:
+        return 'Order Placed';
+      case OrderStatus.packed:
+        return 'Packed';
+      case OrderStatus.shipped:
+        return 'Shipped';
+      case OrderStatus.outForDelivery:
+        return 'Out for Delivery';
+      case OrderStatus.delivered:
+        return 'Delivered';
+      case OrderStatus.returnRequested:
+        return 'Return Requested';
+      case OrderStatus.returned:
+        return 'Returned';
+      case OrderStatus.refunded:
+        return 'Refunded';
+    }
+  }
+
+  int get trackingStepIndex {
+    switch (this) {
+      case OrderStatus.placed:
+        return 0;
+      case OrderStatus.packed:
+        return 1;
+      case OrderStatus.shipped:
+        return 2;
+      case OrderStatus.outForDelivery:
+        return 3;
+      case OrderStatus.delivered:
+      case OrderStatus.returnRequested:
+      case OrderStatus.returned:
+      case OrderStatus.refunded:
+        return 4;
+    }
+  }
+}
+
+enum ReturnType { returnItem, exchange, refund }
+
+extension ReturnTypeX on ReturnType {
+  String get label {
+    switch (this) {
+      case ReturnType.returnItem:
+        return 'Return & Refund';
+      case ReturnType.exchange:
+        return 'Instant Exchange';
+      case ReturnType.refund:
+        return 'Quick Refund';
+    }
+  }
+}
+
+@immutable
+class ShippingAddress {
+  const ShippingAddress({
+    required this.id,
+    required this.label,
+    required this.fullName,
+    required this.phone,
+    required this.street,
+    required this.city,
+    required this.zipCode,
+    this.isDefault = false,
+  });
+
+  final String id;
+  final String label;
+  final String fullName;
+  final String phone;
+  final String street;
+  final String city;
+  final String zipCode;
+  final bool isDefault;
+
+  String get formatted => '$street, $city $zipCode';
+
+  ShippingAddress copyWith({
+    String? id,
+    String? label,
+    String? fullName,
+    String? phone,
+    String? street,
+    String? city,
+    String? zipCode,
+    bool? isDefault,
+  }) {
+    return ShippingAddress(
+      id: id ?? this.id,
+      label: label ?? this.label,
+      fullName: fullName ?? this.fullName,
+      phone: phone ?? this.phone,
+      street: street ?? this.street,
+      city: city ?? this.city,
+      zipCode: zipCode ?? this.zipCode,
+      isDefault: isDefault ?? this.isDefault,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'label': label,
+        'fullName': fullName,
+        'phone': phone,
+        'street': street,
+        'city': city,
+        'zipCode': zipCode,
+        'isDefault': isDefault,
+      };
+
+  factory ShippingAddress.fromMap(Map<String, dynamic> map) {
+    return ShippingAddress(
+      id: (map['id'] ?? '').toString(),
+      label: (map['label'] ?? 'Home').toString(),
+      fullName: (map['fullName'] ?? '').toString(),
+      phone: (map['phone'] ?? '').toString(),
+      street: (map['street'] ?? '').toString(),
+      city: (map['city'] ?? '').toString(),
+      zipCode: (map['zipCode'] ?? '').toString(),
+      isDefault: map['isDefault'] == true,
+    );
+  }
+}
+
+@immutable
+class AppUser {
+  const AppUser({
+    required this.uid,
+    required this.name,
+    required this.email,
+    required this.role,
+    this.phone = '',
+    this.photoUrl = '',
+    this.addresses = const [],
+    this.pushOrderUpdates = true,
+    this.promoAlerts = true,
+    this.emailReceipts = true,
+    this.twoFactorEnabled = false,
+    this.currency = 'USD',
+    this.isGoogleAccount = false,
+    this.bio = '',
+    this.isDisabled = false,
+    this.rewardPoints = 0,
+    this.restockAlertIds = const [],
+  });
+
+  final String uid;
+  final String name;
+  final String email;
+  final AppRole role;
+  final String phone;
+  final String photoUrl;
+  final List<ShippingAddress> addresses;
+  final bool pushOrderUpdates;
+  final bool promoAlerts;
+  final bool emailReceipts;
+  final bool twoFactorEnabled;
+  final String currency;
+  final bool isGoogleAccount;
+  final String bio;
+  final bool isDisabled;
+  final int rewardPoints;
+  final List<String> restockAlertIds;
+
+  bool get isAdmin => role == AppRole.admin;
+
+  AppUser copyWith({
+    String? uid,
+    String? name,
+    String? email,
+    AppRole? role,
+    String? phone,
+    String? photoUrl,
+    List<ShippingAddress>? addresses,
+    bool? pushOrderUpdates,
+    bool? promoAlerts,
+    bool? emailReceipts,
+    bool? twoFactorEnabled,
+    String? currency,
+    bool? isGoogleAccount,
+    String? bio,
+    bool? isDisabled,
+    int? rewardPoints,
+    List<String>? restockAlertIds,
+  }) {
+    return AppUser(
+      uid: uid ?? this.uid,
+      name: name ?? this.name,
+      email: email ?? this.email,
+      role: role ?? this.role,
+      phone: phone ?? this.phone,
+      photoUrl: photoUrl ?? this.photoUrl,
+      addresses: addresses ?? this.addresses,
+      pushOrderUpdates: pushOrderUpdates ?? this.pushOrderUpdates,
+      promoAlerts: promoAlerts ?? this.promoAlerts,
+      emailReceipts: emailReceipts ?? this.emailReceipts,
+      twoFactorEnabled: twoFactorEnabled ?? this.twoFactorEnabled,
+      currency: currency ?? this.currency,
+      isGoogleAccount: isGoogleAccount ?? this.isGoogleAccount,
+      bio: bio ?? this.bio,
+      isDisabled: isDisabled ?? this.isDisabled,
+      rewardPoints: rewardPoints ?? this.rewardPoints,
+      restockAlertIds: restockAlertIds ?? this.restockAlertIds,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'uid': uid,
+        'name': name,
+        'email': email,
+        'role': role.name,
+        'phone': phone,
+        'photoUrl': photoUrl,
+        'addresses': addresses.map((a) => a.toMap()).toList(),
+        'pushOrderUpdates': pushOrderUpdates,
+        'promoAlerts': promoAlerts,
+        'emailReceipts': emailReceipts,
+        'twoFactorEnabled': twoFactorEnabled,
+        'currency': currency,
+        'isGoogleAccount': isGoogleAccount,
+        'bio': bio,
+        'isDisabled': isDisabled,
+        'rewardPoints': rewardPoints,
+        'restockAlertIds': restockAlertIds,
+      };
+
+  factory AppUser.fromMap(Map<String, dynamic> map) {
+    final roleStr = (map['role'] ?? 'user').toString();
+    return AppUser(
+      uid: (map['uid'] ?? '').toString(),
+      name: (map['name'] ?? 'Shopper').toString(),
+      email: (map['email'] ?? '').toString(),
+      role: roleStr == 'admin' ? AppRole.admin : AppRole.user,
+      phone: (map['phone'] ?? '').toString(),
+      photoUrl: (map['photoUrl'] ?? '').toString(),
+      addresses: (map['addresses'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(ShippingAddress.fromMap)
+          .toList(),
+      pushOrderUpdates: map['pushOrderUpdates'] ?? true,
+      promoAlerts: map['promoAlerts'] ?? true,
+      emailReceipts: map['emailReceipts'] ?? true,
+      twoFactorEnabled: map['twoFactorEnabled'] ?? false,
+      currency: (map['currency'] ?? 'USD').toString(),
+      isGoogleAccount: map['isGoogleAccount'] == true,
+      bio: (map['bio'] ?? '').toString(),
+      isDisabled: map['isDisabled'] == true,
+      rewardPoints: (map['rewardPoints'] as num?)?.toInt() ?? 0,
+      restockAlertIds: (map['restockAlertIds'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+    );
+  }
+}
+
+@immutable
+class Product {
+  const Product({
+    required this.id,
+    required this.name,
+    required this.brand,
+    required this.category,
+    required this.description,
+    required this.price,
+    this.originalPrice,
+    required this.imageUrl,
+    this.galleryUrls = const [],
+    this.localImageBase64,
+    this.variants = const ['Standard'],
+    this.stock = 20,
+    this.rating = 4.7,
+    this.reviewCount = 24,
+    this.deliveryTag = '15 mins',
+    this.tags = const [],
+    this.isFeatured = false,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String name;
+  final String brand;
+  final String category;
+  final String description;
+  final double price;
+  final double? originalPrice;
+  final String imageUrl;
+  final List<String> galleryUrls;
+  final String? localImageBase64;
+  final List<String> variants;
+  final int stock;
+  final double rating;
+  final int reviewCount;
+  final String deliveryTag;
+  final List<String> tags;
+  final bool isFeatured;
+  final DateTime createdAt;
+
+  List<String> get allGalleryUrls {
+    final seen = <String>{};
+    final out = <String>[];
+    for (final u in [imageUrl, ...galleryUrls]) {
+      final trimmed = u.trim();
+      if (trimmed.isNotEmpty && seen.add(trimmed)) {
+        out.add(trimmed);
+      }
+    }
+    return out;
+  }
+
+  int get discountPercent {
+    if (originalPrice == null || originalPrice! <= price) return 0;
+    return (((originalPrice! - price) / originalPrice!) * 100).round();
+  }
+
+  Product copyWith({
+    String? id,
+    String? name,
+    String? brand,
+    String? category,
+    String? description,
+    double? price,
+    double? originalPrice,
+    String? imageUrl,
+    List<String>? galleryUrls,
+    String? localImageBase64,
+    List<String>? variants,
+    int? stock,
+    double? rating,
+    int? reviewCount,
+    String? deliveryTag,
+    List<String>? tags,
+    bool? isFeatured,
+    DateTime? createdAt,
+  }) {
+    return Product(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      brand: brand ?? this.brand,
+      category: category ?? this.category,
+      description: description ?? this.description,
+      price: price ?? this.price,
+      originalPrice: originalPrice ?? this.originalPrice,
+      imageUrl: imageUrl ?? this.imageUrl,
+      galleryUrls: galleryUrls ?? this.galleryUrls,
+      localImageBase64: localImageBase64 ?? this.localImageBase64,
+      variants: variants ?? this.variants,
+      stock: stock ?? this.stock,
+      rating: rating ?? this.rating,
+      reviewCount: reviewCount ?? this.reviewCount,
+      deliveryTag: deliveryTag ?? this.deliveryTag,
+      tags: tags ?? this.tags,
+      isFeatured: isFeatured ?? this.isFeatured,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'name': name,
+        'brand': brand,
+        'category': category,
+        'description': description,
+        'price': price,
+        'originalPrice': originalPrice,
+        'imageUrl': imageUrl,
+        'galleryUrls': galleryUrls,
+        'localImageBase64': localImageBase64,
+        'variants': variants,
+        'stock': stock,
+        'rating': rating,
+        'reviewCount': reviewCount,
+        'deliveryTag': deliveryTag,
+        'tags': tags,
+        'isFeatured': isFeatured,
+        'createdAt': createdAt.toIso8601String(),
+      };
+
+  factory Product.fromMap(Map<String, dynamic> map) {
+    return Product(
+      id: (map['id'] ?? '').toString(),
+      name: (map['name'] ?? '').toString(),
+      brand: (map['brand'] ?? 'Studio').toString(),
+      category: (map['category'] ?? 'Tech').toString(),
+      description: (map['description'] ?? '').toString(),
+      price: (map['price'] as num?)?.toDouble() ?? 0.0,
+      originalPrice: (map['originalPrice'] as num?)?.toDouble(),
+      imageUrl: (map['imageUrl'] ?? '').toString(),
+      galleryUrls: (map['galleryUrls'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString())
+          .where((e) => e.trim().isNotEmpty)
+          .toList(),
+      localImageBase64: map['localImageBase64'] as String?,
+      variants: (map['variants'] as List<dynamic>? ?? const ['Standard'])
+          .map((e) => e.toString())
+          .toList(),
+      stock: (map['stock'] as num?)?.toInt() ?? 0,
+      rating: (map['rating'] as num?)?.toDouble() ?? 4.5,
+      reviewCount: (map['reviewCount'] as num?)?.toInt() ?? 0,
+      deliveryTag: (map['deliveryTag'] ?? '15 mins').toString(),
+      tags: (map['tags'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      isFeatured: map['isFeatured'] == true,
+      createdAt:
+          DateTime.tryParse((map['createdAt'] ?? '').toString()) ??
+          DateTime.now(),
+    );
+  }
+}
+
+@immutable
+class ProductReview {
+  const ProductReview({
+    required this.id,
+    required this.productId,
+    required this.userId,
+    required this.userName,
+    required this.rating,
+    required this.comment,
+    required this.createdAt,
+    this.verifiedPurchase = true,
+    this.helpfulCount = 0,
+    this.photoBase64,
+  });
+
+  final String id;
+  final String productId;
+  final String userId;
+  final String userName;
+  final int rating;
+  final String comment;
+  final DateTime createdAt;
+  final bool verifiedPurchase;
+  final int helpfulCount;
+  final String? photoBase64;
+
+  ProductReview copyWith({int? helpfulCount, String? photoBase64}) {
+    return ProductReview(
+      id: id,
+      productId: productId,
+      userId: userId,
+      userName: userName,
+      rating: rating,
+      comment: comment,
+      createdAt: createdAt,
+      verifiedPurchase: verifiedPurchase,
+      helpfulCount: helpfulCount ?? this.helpfulCount,
+      photoBase64: photoBase64 ?? this.photoBase64,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'productId': productId,
+        'userId': userId,
+        'userName': userName,
+        'rating': rating,
+        'comment': comment,
+        'createdAt': createdAt.toIso8601String(),
+        'verifiedPurchase': verifiedPurchase,
+        'helpfulCount': helpfulCount,
+        'photoBase64': photoBase64,
+      };
+
+  factory ProductReview.fromMap(Map<String, dynamic> map) {
+    return ProductReview(
+      id: (map['id'] ?? '').toString(),
+      productId: (map['productId'] ?? '').toString(),
+      userId: (map['userId'] ?? '').toString(),
+      userName: (map['userName'] ?? 'Customer').toString(),
+      rating: (map['rating'] as num?)?.toInt() ?? 5,
+      comment: (map['comment'] ?? '').toString(),
+      createdAt:
+          DateTime.tryParse((map['createdAt'] ?? '').toString()) ??
+          DateTime.now(),
+      verifiedPurchase: map['verifiedPurchase'] ?? true,
+      helpfulCount: (map['helpfulCount'] as num?)?.toInt() ?? 0,
+      photoBase64: map['photoBase64'] as String?,
+    );
+  }
+}
+
+@immutable
+class CartItem {
+  const CartItem({
+    required this.product,
+    required this.quantity,
+    required this.selectedVariant,
+  });
+
+  final Product product;
+  final int quantity;
+  final String selectedVariant;
+
+  double get lineTotal => product.price * quantity;
+
+  CartItem copyWith({int? quantity, String? selectedVariant}) {
+    return CartItem(
+      product: product,
+      quantity: quantity ?? this.quantity,
+      selectedVariant: selectedVariant ?? this.selectedVariant,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'product': product.toMap(),
+        'quantity': quantity,
+        'selectedVariant': selectedVariant,
+      };
+
+  factory CartItem.fromMap(Map<String, dynamic> map) {
+    return CartItem(
+      product: Product.fromMap(
+        Map<String, dynamic>.from(map['product'] as Map),
+      ),
+      quantity: (map['quantity'] as num?)?.toInt() ?? 1,
+      selectedVariant: (map['selectedVariant'] ?? 'Standard').toString(),
+    );
+  }
+}
+
+@immutable
+class ReturnRequest {
+  const ReturnRequest({
+    required this.id,
+    required this.type,
+    required this.reason,
+    required this.details,
+    required this.status,
+    required this.refundAmount,
+    required this.createdAt,
+  });
+
+  final String id;
+  final ReturnType type;
+  final String reason;
+  final String details;
+  final String status;
+  final double refundAmount;
+  final DateTime createdAt;
+
+  ReturnRequest copyWith({String? status}) {
+    return ReturnRequest(
+      id: id,
+      type: type,
+      reason: reason,
+      details: details,
+      status: status ?? this.status,
+      refundAmount: refundAmount,
+      createdAt: createdAt,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'type': type.name,
+        'reason': reason,
+        'details': details,
+        'status': status,
+        'refundAmount': refundAmount,
+        'createdAt': createdAt.toIso8601String(),
+      };
+
+  factory ReturnRequest.fromMap(Map<String, dynamic> map) {
+    final t = (map['type'] ?? 'returnItem').toString();
+    return ReturnRequest(
+      id: (map['id'] ?? '').toString(),
+      type: ReturnType.values.firstWhere(
+        (e) => e.name == t,
+        orElse: () => ReturnType.returnItem,
+      ),
+      reason: (map['reason'] ?? '').toString(),
+      details: (map['details'] ?? '').toString(),
+      status: (map['status'] ?? 'Requested').toString(),
+      refundAmount: (map['refundAmount'] as num?)?.toDouble() ?? 0.0,
+      createdAt:
+          DateTime.tryParse((map['createdAt'] ?? '').toString()) ??
+          DateTime.now(),
+    );
+  }
+}
+
+@immutable
+class OrderStatusEvent {
+  const OrderStatusEvent({
+    required this.status,
+    required this.timestamp,
+    required this.note,
+  });
+
+  final OrderStatus status;
+  final DateTime timestamp;
+  final String note;
+
+  Map<String, dynamic> toMap() => {
+        'status': status.name,
+        'timestamp': timestamp.toIso8601String(),
+        'note': note,
+      };
+
+  factory OrderStatusEvent.fromMap(Map<String, dynamic> map) {
+    final s = (map['status'] ?? 'placed').toString();
+    return OrderStatusEvent(
+      status: OrderStatus.values.firstWhere(
+        (e) => e.name == s,
+        orElse: () => OrderStatus.placed,
+      ),
+      timestamp:
+          DateTime.tryParse((map['timestamp'] ?? '').toString()) ??
+          DateTime.now(),
+      note: (map['note'] ?? '').toString(),
+    );
+  }
+}
+
+@immutable
+class OrderModel {
+  const OrderModel({
+    required this.id,
+    required this.userId,
+    required this.userName,
+    required this.userEmail,
+    required this.items,
+    required this.subtotal,
+    required this.discount,
+    required this.shippingFee,
+    required this.tax,
+    required this.total,
+    required this.shippingAddress,
+    required this.paymentMethod,
+    required this.status,
+    required this.history,
+    required this.trackingNumber,
+    required this.estimatedDelivery,
+    required this.createdAt,
+    this.promoCode,
+    this.returnRequest,
+    this.pointsRedeemed = 0,
+    this.pointsDiscount = 0.0,
+    this.pointsEarned = 0,
+  });
+
+  final String id;
+  final String userId;
+  final String userName;
+  final String userEmail;
+  final List<CartItem> items;
+  final double subtotal;
+  final double discount;
+  final double shippingFee;
+  final double tax;
+  final double total;
+  final ShippingAddress shippingAddress;
+  final String paymentMethod;
+  final OrderStatus status;
+  final List<OrderStatusEvent> history;
+  final String trackingNumber;
+  final String estimatedDelivery;
+  final DateTime createdAt;
+  final String? promoCode;
+  final ReturnRequest? returnRequest;
+  final int pointsRedeemed;
+  final double pointsDiscount;
+  final int pointsEarned;
+
+  OrderModel copyWith({
+    OrderStatus? status,
+    List<OrderStatusEvent>? history,
+    ReturnRequest? returnRequest,
+    String? estimatedDelivery,
+    String? trackingNumber,
+    int? pointsEarned,
+  }) {
+    return OrderModel(
+      id: id,
+      userId: userId,
+      userName: userName,
+      userEmail: userEmail,
+      items: items,
+      subtotal: subtotal,
+      discount: discount,
+      shippingFee: shippingFee,
+      tax: tax,
+      total: total,
+      shippingAddress: shippingAddress,
+      paymentMethod: paymentMethod,
+      status: status ?? this.status,
+      history: history ?? this.history,
+      trackingNumber: trackingNumber ?? this.trackingNumber,
+      estimatedDelivery: estimatedDelivery ?? this.estimatedDelivery,
+      createdAt: createdAt,
+      promoCode: promoCode,
+      returnRequest: returnRequest ?? this.returnRequest,
+      pointsRedeemed: pointsRedeemed,
+      pointsDiscount: pointsDiscount,
+      pointsEarned: pointsEarned ?? this.pointsEarned,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'userId': userId,
+        'userName': userName,
+        'userEmail': userEmail,
+        'items': items.map((e) => e.toMap()).toList(),
+        'subtotal': subtotal,
+        'discount': discount,
+        'shippingFee': shippingFee,
+        'tax': tax,
+        'total': total,
+        'shippingAddress': shippingAddress.toMap(),
+        'paymentMethod': paymentMethod,
+        'status': status.name,
+        'history': history.map((e) => e.toMap()).toList(),
+        'trackingNumber': trackingNumber,
+        'estimatedDelivery': estimatedDelivery,
+        'createdAt': createdAt.toIso8601String(),
+        'promoCode': promoCode,
+        'returnRequest': returnRequest?.toMap(),
+        'pointsRedeemed': pointsRedeemed,
+        'pointsDiscount': pointsDiscount,
+        'pointsEarned': pointsEarned,
+      };
+
+  factory OrderModel.fromMap(Map<String, dynamic> map) {
+    final s = (map['status'] ?? 'placed').toString();
+    return OrderModel(
+      id: (map['id'] ?? '').toString(),
+      userId: (map['userId'] ?? '').toString(),
+      userName: (map['userName'] ?? 'Customer').toString(),
+      userEmail: (map['userEmail'] ?? '').toString(),
+      items: (map['items'] as List<dynamic>? ?? const [])
+          .whereType<Map>()
+          .map((e) => CartItem.fromMap(Map<String, dynamic>.from(e)))
+          .toList(),
+      subtotal: (map['subtotal'] as num?)?.toDouble() ?? 0.0,
+      discount: (map['discount'] as num?)?.toDouble() ?? 0.0,
+      shippingFee: (map['shippingFee'] as num?)?.toDouble() ?? 0.0,
+      tax: (map['tax'] as num?)?.toDouble() ?? 0.0,
+      total: (map['total'] as num?)?.toDouble() ?? 0.0,
+      shippingAddress: ShippingAddress.fromMap(
+        Map<String, dynamic>.from(map['shippingAddress'] as Map? ?? {}),
+      ),
+      paymentMethod: (map['paymentMethod'] ?? 'Card').toString(),
+      status: OrderStatus.values.firstWhere(
+        (e) => e.name == s,
+        orElse: () => OrderStatus.placed,
+      ),
+      history: (map['history'] as List<dynamic>? ?? const [])
+          .whereType<Map>()
+          .map((e) => OrderStatusEvent.fromMap(Map<String, dynamic>.from(e)))
+          .toList(),
+      trackingNumber: (map['trackingNumber'] ?? '').toString(),
+      estimatedDelivery: (map['estimatedDelivery'] ?? 'Today').toString(),
+      createdAt:
+          DateTime.tryParse((map['createdAt'] ?? '').toString()) ??
+          DateTime.now(),
+      promoCode: map['promoCode'] as String?,
+      returnRequest: map['returnRequest'] is Map
+          ? ReturnRequest.fromMap(
+              Map<String, dynamic>.from(map['returnRequest'] as Map),
+            )
+          : null,
+      pointsRedeemed: (map['pointsRedeemed'] as num?)?.toInt() ?? 0,
+      pointsDiscount: (map['pointsDiscount'] as num?)?.toDouble() ?? 0.0,
+      pointsEarned: (map['pointsEarned'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+@immutable
+class PushNotificationItem {
+  const PushNotificationItem({
+    required this.id,
+    required this.title,
+    required this.body,
+    required this.timestamp,
+    this.orderId,
+    this.isRead = false,
+  });
+
+  final String id;
+  final String title;
+  final String body;
+  final DateTime timestamp;
+  final String? orderId;
+  final bool isRead;
+
+  PushNotificationItem copyWith({bool? isRead}) {
+    return PushNotificationItem(
+      id: id,
+      title: title,
+      body: body,
+      timestamp: timestamp,
+      orderId: orderId,
+      isRead: isRead ?? this.isRead,
+    );
+  }
+}
+
+@immutable
+class SupportMessage {
+  const SupportMessage({
+    required this.id,
+    required this.isUser,
+    required this.senderLabel,
+    required this.text,
+    required this.timestamp,
+    this.userId = '',
+    this.userName = '',
+    this.isAdminAgent = false,
+    this.quickReplies = const [],
+  });
+
+  final String id;
+  final bool isUser;
+  final String senderLabel;
+  final String text;
+  final DateTime timestamp;
+  final String userId;
+  final String userName;
+  final bool isAdminAgent;
+  final List<String> quickReplies;
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'isUser': isUser,
+        'senderLabel': senderLabel,
+        'text': text,
+        'timestamp': timestamp.toIso8601String(),
+        'userId': userId,
+        'userName': userName,
+        'isAdminAgent': isAdminAgent,
+        'quickReplies': quickReplies,
+      };
+
+  factory SupportMessage.fromMap(Map<String, dynamic> map) {
+    return SupportMessage(
+      id: (map['id'] ?? '').toString(),
+      isUser: map['isUser'] == true,
+      senderLabel: (map['senderLabel'] ?? 'Support').toString(),
+      text: (map['text'] ?? '').toString(),
+      timestamp:
+          DateTime.tryParse((map['timestamp'] ?? '').toString()) ??
+          DateTime.now(),
+      userId: (map['userId'] ?? '').toString(),
+      userName: (map['userName'] ?? '').toString(),
+      isAdminAgent: map['isAdminAgent'] == true,
+      quickReplies: (map['quickReplies'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+    );
+  }
+}
+
+@immutable
+class SupportTicket {
+  const SupportTicket({
+    required this.id,
+    required this.channel,
+    required this.subject,
+    required this.message,
+    required this.status,
+    required this.createdAt,
+    this.userId = '',
+    this.userName = '',
+    this.userEmail = '',
+    this.adminReply = '',
+  });
+
+  final String id;
+  final String channel;
+  final String subject;
+  final String message;
+  final String status;
+  final DateTime createdAt;
+  final String userId;
+  final String userName;
+  final String userEmail;
+  final String adminReply;
+
+  SupportTicket copyWith({String? status, String? adminReply}) {
+    return SupportTicket(
+      id: id,
+      channel: channel,
+      subject: subject,
+      message: message,
+      status: status ?? this.status,
+      createdAt: createdAt,
+      userId: userId,
+      userName: userName,
+      userEmail: userEmail,
+      adminReply: adminReply ?? this.adminReply,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'channel': channel,
+        'subject': subject,
+        'message': message,
+        'status': status,
+        'createdAt': createdAt.toIso8601String(),
+        'userId': userId,
+        'userName': userName,
+        'userEmail': userEmail,
+        'adminReply': adminReply,
+      };
+
+  factory SupportTicket.fromMap(Map<String, dynamic> map) {
+    return SupportTicket(
+      id: (map['id'] ?? '').toString(),
+      channel: (map['channel'] ?? 'Email').toString(),
+      subject: (map['subject'] ?? '').toString(),
+      message: (map['message'] ?? '').toString(),
+      status: (map['status'] ?? 'Open').toString(),
+      createdAt:
+          DateTime.tryParse((map['createdAt'] ?? '').toString()) ??
+          DateTime.now(),
+      userId: (map['userId'] ?? '').toString(),
+      userName: (map['userName'] ?? 'Shopper').toString(),
+      userEmail: (map['userEmail'] ?? '').toString(),
+      adminReply: (map['adminReply'] ?? '').toString(),
+    );
+  }
+}
+
+enum PromoDiscountType { percent, fixed }
+
+@immutable
+class PromoCodeModel {
+  const PromoCodeModel({
+    required this.id,
+    required this.code,
+    required this.title,
+    required this.discountType,
+    required this.value,
+    required this.minOrderAmount,
+    required this.expiresAt,
+    required this.createdAt,
+    this.isActive = true,
+    this.isFlashBanner = false,
+    this.usageCount = 0,
+  });
+
+  final String id;
+  final String code;
+  final String title;
+  final PromoDiscountType discountType;
+  final double value;
+  final double minOrderAmount;
+  final DateTime expiresAt;
+  final DateTime createdAt;
+  final bool isActive;
+  final bool isFlashBanner;
+  final int usageCount;
+
+  bool get isExpired => DateTime.now().isAfter(expiresAt);
+  bool get isCurrentlyValid => isActive && !isExpired;
+
+  double computeDiscount(double subtotal) {
+    if (!isCurrentlyValid || subtotal < minOrderAmount) return 0;
+    if (discountType == PromoDiscountType.percent) {
+      return (subtotal * (value / 100.0)).clamp(0.0, subtotal);
+    }
+    return value.clamp(0.0, subtotal);
+  }
+
+  PromoCodeModel copyWith({
+    String? code,
+    String? title,
+    PromoDiscountType? discountType,
+    double? value,
+    double? minOrderAmount,
+    DateTime? expiresAt,
+    bool? isActive,
+    bool? isFlashBanner,
+    int? usageCount,
+  }) {
+    return PromoCodeModel(
+      id: id,
+      code: code ?? this.code,
+      title: title ?? this.title,
+      discountType: discountType ?? this.discountType,
+      value: value ?? this.value,
+      minOrderAmount: minOrderAmount ?? this.minOrderAmount,
+      expiresAt: expiresAt ?? this.expiresAt,
+      createdAt: createdAt,
+      isActive: isActive ?? this.isActive,
+      isFlashBanner: isFlashBanner ?? this.isFlashBanner,
+      usageCount: usageCount ?? this.usageCount,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'code': code,
+        'title': title,
+        'discountType': discountType.name,
+        'value': value,
+        'minOrderAmount': minOrderAmount,
+        'expiresAt': expiresAt.toIso8601String(),
+        'createdAt': createdAt.toIso8601String(),
+        'isActive': isActive,
+        'isFlashBanner': isFlashBanner,
+        'usageCount': usageCount,
+      };
+
+  factory PromoCodeModel.fromMap(Map<String, dynamic> map) {
+    final t = (map['discountType'] ?? 'percent').toString();
+    return PromoCodeModel(
+      id: (map['id'] ?? '').toString(),
+      code: (map['code'] ?? '').toString().toUpperCase(),
+      title: (map['title'] ?? '').toString(),
+      discountType: t == 'fixed'
+          ? PromoDiscountType.fixed
+          : PromoDiscountType.percent,
+      value: (map['value'] as num?)?.toDouble() ?? 10.0,
+      minOrderAmount: (map['minOrderAmount'] as num?)?.toDouble() ?? 0.0,
+      expiresAt:
+          DateTime.tryParse((map['expiresAt'] ?? '').toString()) ??
+          DateTime.now().add(const Duration(days: 7)),
+      createdAt:
+          DateTime.tryParse((map['createdAt'] ?? '').toString()) ??
+          DateTime.now(),
+      isActive: map['isActive'] ?? true,
+      isFlashBanner: map['isFlashBanner'] == true,
+      usageCount: (map['usageCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+@immutable
+class HeroBannerModel {
+  const HeroBannerModel({
+    required this.id,
+    required this.badge,
+    required this.title,
+    required this.subtitle,
+    required this.imageUrl,
+    this.targetCategory = 'All',
+    this.targetProductId,
+    this.orderIndex = 0,
+    this.isActive = true,
+  });
+
+  final String id;
+  final String badge;
+  final String title;
+  final String subtitle;
+  final String imageUrl;
+  final String targetCategory;
+  final String? targetProductId;
+  final int orderIndex;
+  final bool isActive;
+
+  HeroBannerModel copyWith({
+    String? badge,
+    String? title,
+    String? subtitle,
+    String? imageUrl,
+    String? targetCategory,
+    String? targetProductId,
+    int? orderIndex,
+    bool? isActive,
+  }) {
+    return HeroBannerModel(
+      id: id,
+      badge: badge ?? this.badge,
+      title: title ?? this.title,
+      subtitle: subtitle ?? this.subtitle,
+      imageUrl: imageUrl ?? this.imageUrl,
+      targetCategory: targetCategory ?? this.targetCategory,
+      targetProductId: targetProductId ?? this.targetProductId,
+      orderIndex: orderIndex ?? this.orderIndex,
+      isActive: isActive ?? this.isActive,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'badge': badge,
+        'title': title,
+        'subtitle': subtitle,
+        'imageUrl': imageUrl,
+        'targetCategory': targetCategory,
+        'targetProductId': targetProductId,
+        'orderIndex': orderIndex,
+        'isActive': isActive,
+      };
+
+  factory HeroBannerModel.fromMap(Map<String, dynamic> map) {
+    return HeroBannerModel(
+      id: (map['id'] ?? '').toString(),
+      badge: (map['badge'] ?? 'FEATURED').toString(),
+      title: (map['title'] ?? '').toString(),
+      subtitle: (map['subtitle'] ?? '').toString(),
+      imageUrl: (map['imageUrl'] ?? '').toString(),
+      targetCategory: (map['targetCategory'] ?? 'All').toString(),
+      targetProductId: map['targetProductId'] as String?,
+      orderIndex: (map['orderIndex'] as num?)?.toInt() ?? 0,
+      isActive: map['isActive'] ?? true,
+    );
+  }
+}

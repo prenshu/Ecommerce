@@ -1,0 +1,955 @@
+import 'dart:math' as math;
+import 'package:flutter/material.dart';
+
+import '../theme/app_theme.dart';
+
+/// Controls whether infinite ambient loops run (always true in production;
+/// can be toggled in widget tests for deterministic pumpAndSettle).
+class MotionConfig {
+  static bool infiniteAnimations = true;
+}
+
+/// Smooth custom page transition combining fade and subtle slide.
+class MotionRoute {
+  static Route<T> slideFade<T>(Widget page) {
+    return PageRouteBuilder<T>(
+      transitionDuration: const Duration(milliseconds: 260),
+      reverseTransitionDuration: const Duration(milliseconds: 220),
+      pageBuilder: (_, _, _) => page,
+      transitionsBuilder: (_, animation, secondaryAnimation, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 0.03),
+              end: Offset.zero,
+            ).animate(curved),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Smooth metallic shimmer placeholder.
+class ShimmerBox extends StatefulWidget {
+  const ShimmerBox({
+    super.key,
+    this.borderRadius = 12,
+    this.baseColor = const Color(0xFFE5E7EB),
+    this.highlightColor = const Color(0xFFF9FAFB),
+  });
+
+  final double borderRadius;
+  final Color baseColor;
+  final Color highlightColor;
+
+  @override
+  State<ShimmerBox> createState() => _ShimmerBoxState();
+}
+
+class _ShimmerBoxState extends State<ShimmerBox>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1300),
+    );
+    if (MotionConfig.infiniteAnimations) {
+      _ctrl.repeat();
+    } else {
+      _ctrl.value = 0.5;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (_, _) {
+        final slide = _ctrl.value * 2 - 0.5;
+        return Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(widget.borderRadius),
+            gradient: LinearGradient(
+              begin: Alignment(slide - 1, -0.3),
+              end: Alignment(slide + 1, 0.3),
+              colors: [
+                widget.baseColor,
+                widget.highlightColor,
+                widget.baseColor,
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Tactile 3D press/hover micro-interaction wrapper (compositor-accelerated).
+class TactilePressWrapper extends StatefulWidget {
+  const TactilePressWrapper({
+    super.key,
+    required this.child,
+    this.onTap,
+  });
+
+  final Widget child;
+  final VoidCallback? onTap;
+
+  @override
+  State<TactilePressWrapper> createState() => _TactilePressWrapperState();
+}
+
+class _TactilePressWrapperState extends State<TactilePressWrapper> {
+  bool _pressed = false;
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = _pressed ? 0.97 : (_hovered ? 1.012 : 1.0);
+
+    return RepaintBoundary(
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => setState(() => _pressed = true),
+          onTapUp: (_) => setState(() => _pressed = false),
+          onTapCancel: () => setState(() => _pressed = false),
+          onTap: widget.onTap,
+          child: AnimatedScale(
+            scale: scale,
+            duration: const Duration(milliseconds: 110),
+            curve: Curves.easeOutCubic,
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Smoothly counts numeric values from 0 -> target.
+class AnimatedNumberText extends StatelessWidget {
+  const AnimatedNumberText({
+    super.key,
+    required this.value,
+    required this.formatter,
+    this.style,
+    this.maxLines = 1,
+  });
+
+  final double value;
+  final String Function(double) formatter;
+  final TextStyle? style;
+  final int maxLines;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: value),
+      duration: const Duration(milliseconds: 700),
+      curve: Curves.easeOutExpo,
+      builder: (_, animatedVal, _) => Text(
+        formatter(animatedVal),
+        maxLines: maxLines,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      ),
+    );
+  }
+}
+
+/// Concentric pulsing radar beacon for live tracking, voice mic, and support.
+class PulsingBeacon extends StatefulWidget {
+  const PulsingBeacon({
+    super.key,
+    required this.color,
+    required this.child,
+    this.size = 38,
+    this.active = true,
+  });
+
+  final Color color;
+  final Widget child;
+  final double size;
+  final bool active;
+
+  @override
+  State<PulsingBeacon> createState() => _PulsingBeaconState();
+}
+
+class _PulsingBeaconState extends State<PulsingBeacon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1600),
+    );
+    _syncAnimation();
+  }
+
+  @override
+  void didUpdateWidget(covariant PulsingBeacon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active != widget.active) {
+      _syncAnimation();
+    }
+  }
+
+  void _syncAnimation() {
+    if (widget.active && MotionConfig.infiniteAnimations) {
+      _ctrl.repeat();
+    } else {
+      _ctrl.stop();
+      _ctrl.value = 0.0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: widget.size,
+      height: widget.size,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          if (widget.active)
+            AnimatedBuilder(
+              animation: _ctrl,
+              builder: (_, _) {
+                return CustomPaint(
+                  size: Size(widget.size, widget.size),
+                  painter: _BeaconPainter(
+                    progress: _ctrl.value,
+                    color: widget.color,
+                  ),
+                );
+              },
+            ),
+          widget.child,
+        ],
+      ),
+    );
+  }
+}
+
+class _BeaconPainter extends CustomPainter {
+  _BeaconPainter({required this.progress, required this.color});
+
+  final double progress;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final maxR = size.width / 2;
+
+    for (final shift in [0.0, 0.45]) {
+      final p = (progress + shift) % 1.0;
+      final radius = maxR * (0.45 + 0.55 * p);
+      final paint = Paint()
+        ..color = color.withValues(alpha: (1 - p) * 0.45)
+        ..style = PaintingStyle.fill;
+      canvas.drawCircle(center, radius, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _BeaconPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.color != color;
+}
+
+/// Drifting ambient background gradient orbs.
+class FloatingAmbientBackdrop extends StatefulWidget {
+  const FloatingAmbientBackdrop({super.key});
+
+  @override
+  State<FloatingAmbientBackdrop> createState() =>
+      _FloatingAmbientBackdropState();
+}
+
+class _FloatingAmbientBackdropState extends State<FloatingAmbientBackdrop>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 10),
+    );
+    if (MotionConfig.infiniteAnimations) {
+      _ctrl.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.storeTokens;
+    final topOrb = RepaintBoundary(
+      child: _RadialOrb(
+        size: 270,
+        color: tokens.buyActionColor.withValues(alpha: 0.22),
+      ),
+    );
+    final bottomOrb = RepaintBoundary(
+      child: _RadialOrb(
+        size: 300,
+        color: tokens.secondaryAccent.withValues(alpha: 0.20),
+      ),
+    );
+
+    return IgnorePointer(
+      child: Stack(
+        children: [
+          Positioned(
+            top: -85,
+            left: -55,
+            child: AnimatedBuilder(
+              animation: _ctrl,
+              builder: (_, child) {
+                final t = _ctrl.value;
+                return Transform.translate(
+                  offset: Offset(
+                    math.sin(t * math.pi * 2) * 26,
+                    math.cos(t * math.pi * 2) * 20,
+                  ),
+                  child: child,
+                );
+              },
+              child: topOrb,
+            ),
+          ),
+          Positioned(
+            bottom: -95,
+            right: -55,
+            child: AnimatedBuilder(
+              animation: _ctrl,
+              builder: (_, child) {
+                final t = _ctrl.value;
+                return Transform.translate(
+                  offset: Offset(
+                    -math.sin(t * math.pi * 2) * 26,
+                    -math.cos(t * math.pi * 2) * 20,
+                  ),
+                  child: child,
+                );
+              },
+              child: bottomOrb,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RadialOrb extends StatelessWidget {
+  const _RadialOrb({required this.size, required this.color});
+
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: RadialGradient(
+          colors: [color, color.withValues(alpha: 0)],
+        ),
+      ),
+    );
+  }
+}
+
+/// 3D Flipping Payment Card for Checkout (flips smoothly when CVV is focused).
+class InteractiveCreditCard3D extends StatelessWidget {
+  const InteractiveCreditCard3D({
+    super.key,
+    required this.cardNumber,
+    required this.holderName,
+    required this.expiry,
+    required this.cvv,
+    required this.showBack,
+  });
+
+  final String cardNumber;
+  final String holderName;
+  final String expiry;
+  final String cvv;
+  final bool showBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.storeTokens;
+    final cleanDigits = cardNumber.replaceAll(RegExp(r'\D'), '');
+    final padded = cleanDigits.padRight(16, '•');
+    final formattedNum =
+        '${padded.substring(0, 4)}  ${padded.substring(4, 8)}  ${padded.substring(8, 12)}  ${padded.substring(12, 16)}';
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: showBack ? math.pi : 0),
+      duration: const Duration(milliseconds: 520),
+      curve: Curves.easeInOutCubic,
+      builder: (_, angle, _) {
+        final isBackVisible = angle > math.pi / 2;
+        return Transform(
+          alignment: Alignment.center,
+          transform: Matrix4.identity()
+            ..setEntry(3, 2, 0.0012)
+            ..rotateY(angle),
+          child: Container(
+            height: 174,
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  tokens.buyActionColor,
+                  tokens.secondaryAccent,
+                ],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: tokens.buyActionColor.withValues(alpha: 0.28),
+                  blurRadius: 18,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: isBackVisible
+                ? Transform(
+                    alignment: Alignment.center,
+                    transform: Matrix4.rotationY(math.pi),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Container(
+                          height: 36,
+                          color: Colors.black87,
+                        ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                cvv.isEmpty ? 'CVV •••' : 'CVV $cvv',
+                                style: const TextStyle(
+                                  color: Colors.black,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 1.5,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        Text(
+                          '256-BIT ENCRYPTED CHECKOUT',
+                          style: TextStyle(
+                            color: tokens.buyActionForeground
+                                .withValues(alpha: 0.75),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Icon(
+                            Icons.contactless_rounded,
+                            color: tokens.buyActionForeground,
+                            size: 26,
+                          ),
+                          Text(
+                            cleanDigits.startsWith('4')
+                                ? 'VISA'
+                                : (cleanDigits.startsWith('5')
+                                    ? 'MASTERCARD'
+                                    : 'CARD'),
+                            style: TextStyle(
+                              color: tokens.buyActionForeground,
+                              fontWeight: FontWeight.w900,
+                              fontSize: 15,
+                              letterSpacing: 1.4,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        formattedNum,
+                        style: TextStyle(
+                          color: tokens.buyActionForeground,
+                          fontSize: 17.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.4,
+                        ),
+                      ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'CARDHOLDER',
+                                  style: TextStyle(
+                                    color: tokens.buyActionForeground
+                                        .withValues(alpha: 0.7),
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  holderName.trim().isEmpty
+                                      ? 'YOUR NAME'
+                                      : holderName.trim().toUpperCase(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: tokens.buyActionForeground,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                'EXPIRES',
+                                style: TextStyle(
+                                  color: tokens.buyActionForeground
+                                      .withValues(alpha: 0.7),
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                expiry.trim().isEmpty ? 'MM/YY' : expiry.trim(),
+                                style: TextStyle(
+                                  color: tokens.buyActionForeground,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Particle burst confetti animation for order confirmation celebration.
+class ConfettiBurstOverlay extends StatefulWidget {
+  const ConfettiBurstOverlay({super.key, this.height = 140});
+
+  final double height;
+
+  @override
+  State<ConfettiBurstOverlay> createState() => _ConfettiBurstOverlayState();
+}
+
+class _ConfettiBurstOverlayState extends State<ConfettiBurstOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final List<_ConfettiParticle> _particles;
+
+  @override
+  void initState() {
+    super.initState();
+    final rng = math.Random(42);
+    const palette = [
+      Color(0xFF10B981),
+      Color(0xFFF59E0B),
+      Color(0xFF2563EB),
+      Color(0xFFD96B43),
+      Color(0xFFC6FF00),
+      Color(0xFFEC4899),
+    ];
+    _particles = List.generate(28, (i) {
+      final angle = -math.pi + rng.nextDouble() * math.pi;
+      final speed = 50 + rng.nextDouble() * 95;
+      return _ConfettiParticle(
+        vx: math.cos(angle) * speed,
+        vy: math.sin(angle) * speed,
+        size: 5 + rng.nextDouble() * 5,
+        color: palette[i % palette.length],
+        spin: (rng.nextDouble() - 0.5) * 8,
+      );
+    });
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..forward();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: widget.height,
+      width: double.infinity,
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (_, _) => CustomPaint(
+          painter: _ConfettiPainter(
+            t: _ctrl.value,
+            particles: _particles,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ConfettiParticle {
+  const _ConfettiParticle({
+    required this.vx,
+    required this.vy,
+    required this.size,
+    required this.color,
+    required this.spin,
+  });
+
+  final double vx;
+  final double vy;
+  final double size;
+  final Color color;
+  final double spin;
+}
+
+class _ConfettiPainter extends CustomPainter {
+  _ConfettiPainter({required this.t, required this.particles});
+
+  final double t;
+  final List<_ConfettiParticle> particles;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final origin = Offset(size.width / 2, size.height * 0.62);
+    const gravity = 150.0;
+    final opacity = (1 - Curves.easeIn.transform(t)).clamp(0.0, 1.0);
+
+    for (final p in particles) {
+      final dx = origin.dx + p.vx * t;
+      final dy = origin.dy + p.vy * t + 0.5 * gravity * t * t;
+      canvas.save();
+      canvas.translate(dx, dy);
+      canvas.rotate(p.spin * t);
+      final paint = Paint()..color = p.color.withValues(alpha: opacity);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(
+            center: Offset.zero,
+            width: p.size,
+            height: p.size * 0.6,
+          ),
+          const Radius.circular(2),
+        ),
+        paint,
+      );
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ConfettiPainter oldDelegate) =>
+      oldDelegate.t != t;
+}
+
+/// Smooth progressive Bezier Revenue Area Chart for Admin Store Overview.
+class AnimatedRevenueChart extends StatelessWidget {
+  const AnimatedRevenueChart({
+    super.key,
+    required this.points,
+    required this.labels,
+  });
+
+  final List<double> points;
+  final List<String> labels;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.storeTokens;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.0, end: 1.0),
+      duration: const Duration(milliseconds: 900),
+      curve: Curves.easeOutCubic,
+      builder: (_, progress, _) {
+        return Column(
+          children: [
+            SizedBox(
+              height: 140,
+              width: double.infinity,
+              child: CustomPaint(
+                painter: _RevenueChartPainter(
+                  points: points,
+                  progress: progress,
+                  lineColor: tokens.buyActionColor,
+                  accentColor: tokens.secondaryAccent,
+                  gridColor: tokens.borderColor,
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: labels
+                  .map(
+                    (l) => Text(
+                      l,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        color: tokens.textMuted,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _RevenueChartPainter extends CustomPainter {
+  _RevenueChartPainter({
+    required this.points,
+    required this.progress,
+    required this.lineColor,
+    required this.accentColor,
+    required this.gridColor,
+  });
+
+  final List<double> points;
+  final double progress;
+  final Color lineColor;
+  final Color accentColor;
+  final Color gridColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // Baseline & grid lines
+    final gridPaint = Paint()
+      ..color = gridColor.withValues(alpha: 0.45)
+      ..strokeWidth = 1;
+    for (int i = 1; i <= 3; i++) {
+      final y = size.height * (i / 4);
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+    }
+
+    if (points.length < 2) return;
+    final maxVal = points.reduce(math.max);
+    final effectiveMax = maxVal <= 0 ? 1.0 : maxVal * 1.15;
+
+    final coords = <Offset>[];
+    for (int i = 0; i < points.length; i++) {
+      final x = (i / (points.length - 1)) * size.width;
+      final normalized = (points[i] / effectiveMax).clamp(0.0, 1.0);
+      final y = size.height - (normalized * (size.height - 20)) - 10;
+      coords.add(Offset(x, y));
+    }
+
+    final path = Path()..moveTo(coords.first.dx, coords.first.dy);
+    for (int i = 0; i < coords.length - 1; i++) {
+      final p0 = coords[i];
+      final p1 = coords[i + 1];
+      final midX = (p0.dx + p1.dx) / 2;
+      path.cubicTo(midX, p0.dy, midX, p1.dy, p1.dx, p1.dy);
+    }
+
+    // Progressive path reveal
+    final metric = path.computeMetrics().first;
+    final extracted = metric.extractPath(0, metric.length * progress);
+
+    final fillPath = Path.from(extracted)
+      ..lineTo(
+        coords.first.dx + (size.width * progress),
+        size.height,
+      )
+      ..lineTo(0, size.height)
+      ..close();
+
+    final fillPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          lineColor.withValues(alpha: 0.28),
+          lineColor.withValues(alpha: 0.0),
+        ],
+      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
+    canvas.drawPath(fillPath, fillPaint);
+
+    final strokePaint = Paint()
+      ..color = lineColor
+      ..strokeWidth = 3
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    canvas.drawPath(extracted, strokePaint);
+
+    // Draw data dots up to current reveal progress
+    final dotFill = Paint()..color = accentColor;
+    final dotBorder = Paint()
+      ..color = Colors.white
+      ..strokeWidth = 2
+      ..style = PaintingStyle.stroke;
+
+    for (int i = 0; i < coords.length; i++) {
+      final threshold = i / (coords.length - 1);
+      if (progress >= threshold) {
+        canvas.drawCircle(coords[i], 4.5, dotFill);
+        canvas.drawCircle(coords[i], 4.5, dotBorder);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _RevenueChartPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.points != points;
+}
+
+/// Visual scanner laser line over uploaded images during Image Search.
+class ImageScanLaserOverlay extends StatefulWidget {
+  const ImageScanLaserOverlay({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<ImageScanLaserOverlay> createState() => _ImageScanLaserOverlayState();
+}
+
+class _ImageScanLaserOverlayState extends State<ImageScanLaserOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    );
+    if (MotionConfig.infiniteAnimations) {
+      _ctrl.repeat(reverse: true);
+    } else {
+      _ctrl.value = 0.5;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = context.storeTokens.buyActionColor;
+    return Stack(
+      children: [
+        widget.child,
+        Positioned.fill(
+          child: IgnorePointer(
+            child: AnimatedBuilder(
+              animation: _ctrl,
+              builder: (_, _) {
+                return Align(
+                  alignment: Alignment(0, _ctrl.value * 2 - 1),
+                  child: Container(
+                    height: 3,
+                    decoration: BoxDecoration(
+                      color: accent,
+                      boxShadow: [
+                        BoxShadow(
+                          color: accent.withValues(alpha: 0.8),
+                          blurRadius: 10,
+                          spreadRadius: 1,
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}

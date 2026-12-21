@@ -1,0 +1,600 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:ecommerce/models/models.dart';
+import 'package:ecommerce/screens/admin/admin_dashboard_screen.dart';
+import 'package:ecommerce/screens/admin/admin_growth_screen.dart';
+import 'package:ecommerce/screens/auth/auth_screen.dart';
+import 'package:ecommerce/screens/user/home_screen.dart';
+import 'package:ecommerce/services/app_state.dart';
+import 'package:ecommerce/services/catalog_50.dart';
+import 'package:ecommerce/services/invoice_pdf.dart';
+import 'package:ecommerce/services/validators.dart';
+import 'package:ecommerce/theme/app_theme.dart';
+import 'package:ecommerce/widgets/common_widgets.dart';
+import 'package:ecommerce/widgets/motion_kit.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() {
+    MotionConfig.infiniteAnimations = false;
+  });
+
+  group('Validators', () {
+    test('validates emails accurately', () {
+      expect(Validators.email('bad-email'), isNotNull);
+      expect(Validators.email('shopper@snapmart.app'), isNull);
+    });
+
+    test('enforces strong passwords on registration', () {
+      expect(Validators.strongPassword('weak'), isNotNull);
+      expect(Validators.strongPassword('NoSpecial1'), isNotNull);
+      expect(Validators.strongPassword('Strong!123'), isNull);
+    });
+
+    test('validates admin invite code, Luhn card numbers, and expiry', () {
+      expect(Validators.adminInviteCode(''), isNotNull);
+      expect(Validators.adminInviteCode('123'), isNotNull);
+      expect(Validators.adminInviteCode('SNAP-ADMIN-2026'), isNull);
+      expect(Validators.cardNumber('4111111111111112'), isNotNull);
+      expect(Validators.cardNumber('4242424242424242'), isNull);
+      expect(Validators.cardExpiry('13/28'), isNotNull);
+      expect(Validators.cardExpiry('12/29'), isNull);
+    });
+  });
+
+  group('Theme Rules', () {
+    test('all 4 themes keep neutral product stage in light & dark mode', () {
+      for (final style in StoreThemeStyle.values) {
+        for (final dark in [false, true]) {
+          final tokens = AppTheme.tokensFor(style, dark);
+          expect(tokens.productImageStage, const Color(0xFFF6F7F9));
+        }
+      }
+    });
+  });
+
+  testWidgets(
+    'Auth screen shows SnapMart, has no admin registration, and validates shopper login/signup',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(
+        ChangeNotifierProvider(
+          create: (_) => AppState(enableFirebase: false),
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(
+              StoreThemeStyle.softMinimalistClay,
+              false,
+            ),
+            home: const AuthScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('SnapMart'), findsOneWidget);
+      expect(find.text('AuraMart'), findsNothing);
+      expect(find.text('Demo Shopper'), findsNothing);
+      expect(find.text('Demo Admin'), findsNothing);
+      expect(find.text('Continue with Google'), findsOneWidget);
+
+      final signInBtn = find.widgetWithText(ElevatedButton, 'Sign In');
+      await tester.ensureVisible(signInBtn);
+      await tester.tap(signInBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('Email address is required'), findsOneWidget);
+      expect(find.text('Password is required'), findsOneWidget);
+
+      await tester.tap(find.text('Create Account'));
+      await tester.pumpAndSettle();
+      expect(find.text('Admin'), findsNothing);
+      expect(find.text('Admin Invite Code'), findsNothing);
+
+      final createBtn = find.widgetWithText(
+        ElevatedButton,
+        'Create Account',
+      );
+      await tester.ensureVisible(createBtn);
+      await tester.tap(createBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('Full name is required'), findsOneWidget);
+      expect(find.text('Phone number is required'), findsOneWidget);
+    },
+  );
+
+  testWidgets('Admin Store Overview starts completely from zero with revenue chart', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(
+      ChangeNotifierProvider(
+        create: (_) => AppState(enableFirebase: false),
+        child: MaterialApp(
+          theme: AppTheme.buildTheme(StoreThemeStyle.softMinimalistClay, false),
+          home: Scaffold(
+            body: AdminDashboardScreen(
+              onGoToProducts: () {},
+              onGoToOrders: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Store Overview'), findsOneWidget);
+    expect(find.text('7-Day Revenue Trend'), findsOneWidget);
+    expect(find.text('\$0.00'), findsWidgets);
+    expect(find.text('0 (0 active)'), findsOneWidget);
+    expect(find.text('0 items • 0 stock'), findsOneWidget);
+    expect(find.text('0 pending'), findsOneWidget);
+    await tester.drag(find.byType(ListView).first, const Offset(0, -350));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('No products in inventory yet (0 items • 0 stock).'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('MotionKit 3D card & confetti burst render cleanly', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(StoreThemeStyle.midnightNeon, true),
+        home: const Scaffold(
+          body: Column(
+            children: [
+              InteractiveCreditCard3D(
+                cardNumber: '4242424242424242',
+                holderName: 'Alex Morgan',
+                expiry: '12/29',
+                cvv: '789',
+                showBack: true,
+              ),
+              ConfettiBurstOverlay(height: 100),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('CVV 789'), findsOneWidget);
+  });
+
+  test('Catalog50 generates 50 unique ready-to-buy products', () {
+    final items = Catalog50.buildAll();
+    expect(items.length, 50);
+    expect(items.map((p) => p.id).toSet().length, 50);
+    for (final p in items) {
+      expect(p.name.isNotEmpty, true);
+      expect(p.brand.isNotEmpty, true);
+      expect(p.price > 0, true);
+      expect(p.stock > 0, true);
+      expect(p.imageUrl.startsWith('https://'), true);
+    }
+  });
+
+  test('PromoCodeModel computes percentage, fixed & minimum rules accurately', () {
+    final pctPromo = PromoCodeModel(
+      id: 'p1',
+      code: 'SAVE20',
+      title: 'Flash 20',
+      discountType: PromoDiscountType.percent,
+      value: 20,
+      minOrderAmount: 50,
+      expiresAt: DateTime.now().add(const Duration(hours: 12)),
+      createdAt: DateTime.now(),
+    );
+    expect(pctPromo.computeDiscount(40), 0);
+    expect(pctPromo.computeDiscount(100), 20);
+
+    final fixedPromo = PromoCodeModel(
+      id: 'p2',
+      code: 'FLAT15',
+      title: 'Flat 15',
+      discountType: PromoDiscountType.fixed,
+      value: 15,
+      minOrderAmount: 0,
+      expiresAt: DateTime.now().add(const Duration(hours: 12)),
+      createdAt: DateTime.now(),
+    );
+    expect(fixedPromo.computeDiscount(10), 10);
+    expect(fixedPromo.computeDiscount(50), 15);
+  });
+
+  testWidgets('AdminGrowthScreen displays Promos, Banners, Support & Users tabs', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(
+      ChangeNotifierProvider(
+        create: (_) => AppState(enableFirebase: false),
+        child: MaterialApp(
+          theme: AppTheme.buildTheme(StoreThemeStyle.softMinimalistClay, false),
+          home: const Scaffold(body: AdminGrowthScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Growth, CMS & Support'), findsOneWidget);
+    expect(find.text('Promos (0)'), findsOneWidget);
+    expect(find.text('Banners (0)'), findsOneWidget);
+    expect(find.text('Support (0)'), findsOneWidget);
+    expect(find.text('Users (0)'), findsOneWidget);
+  });
+
+  testWidgets('SnapMartLogo renders cleanly and stock guard prevents 0-stock cart', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState(enableFirebase: false);
+    final zeroStockItem = Product(
+      id: 'zero-1',
+      name: 'Sold Out Item',
+      brand: 'SnapMart',
+      category: 'Tech & Gaming',
+      description: 'Test out of stock item',
+      price: 50,
+      imageUrl: 'https://example.com/a.jpg',
+      stock: 0,
+      createdAt: DateTime.now(),
+    );
+    state.addToCart(zeroStockItem);
+    expect(state.cartCount, 0);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.buildTheme(StoreThemeStyle.softMinimalistClay, false),
+        home: const Scaffold(body: Center(child: SnapMartLogo(size: 64))),
+      ),
+    );
+    expect(find.byType(SnapMartLogo), findsOneWidget);
+  });
+
+  test(
+    'AppState cancelOrder restores stock & reorderItems re-adds to cart',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final state = AppState(enableFirebase: false);
+      addTearDown(state.dispose);
+      await Future<void>.delayed(Duration.zero);
+
+      const address = ShippingAddress(
+        id: 'addr-1',
+        label: 'Home',
+        fullName: 'Test Shopper',
+        phone: '9876543210',
+        street: '221B Baker St',
+        city: 'London',
+        zipCode: 'NW1',
+        isDefault: true,
+      );
+      await state.updateUserProfile(
+        const AppUser(
+          uid: 'user-test-1',
+          name: 'Test Shopper',
+          email: 'shopper@snapmart.test',
+          role: AppRole.user,
+          addresses: [address],
+        ),
+      );
+
+      final item = Product(
+        id: 'test-prod-1',
+        name: 'SnapMart Studio Headphones',
+        brand: 'SnapMart Audio',
+        category: 'Tech & Gaming',
+        description: 'Studio headphones for testing',
+        price: 120,
+        imageUrl: 'https://example.com/headphones.jpg',
+        stock: 5,
+        createdAt: DateTime.now(),
+      );
+      await state.upsertProduct(item);
+      state.addToCart(item, quantity: 2);
+
+      final result = await state.placeOrder(
+        address: address,
+        paymentMethod: 'Card ending 4242',
+        expressDelivery: false,
+      );
+      expect(result.error, isNull);
+      expect(result.order, isNotNull);
+      expect(state.products.firstWhere((p) => p.id == item.id).stock, 3);
+      expect(state.cartCount, 0);
+
+      await state.cancelOrder(result.order!.id);
+      final cancelled = state.orders.firstWhere(
+        (o) => o.id == result.order!.id,
+      );
+      expect(cancelled.status, OrderStatus.refunded);
+      expect(state.products.firstWhere((p) => p.id == item.id).stock, 5);
+
+      final addedCount = state.reorderItems(cancelled);
+      expect(addedCount, 1);
+      expect(state.cartCount, 2);
+    },
+  );
+
+  test(
+    'AppState updateAddress edits address & emitPushNotification respects promoAlerts',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final state = AppState(enableFirebase: false);
+      addTearDown(state.dispose);
+      await Future<void>.delayed(Duration.zero);
+
+      const addr1 = ShippingAddress(
+        id: 'addr-a',
+        label: 'Home',
+        fullName: 'Alex',
+        phone: '1112223333',
+        street: '100 Main St',
+        city: 'Austin',
+        zipCode: '78701',
+        isDefault: true,
+      );
+      await state.updateUserProfile(
+        const AppUser(
+          uid: 'user-test-2',
+          name: 'Alex',
+          email: 'alex@snapmart.test',
+          role: AppRole.user,
+          addresses: [addr1],
+          promoAlerts: false,
+          pushOrderUpdates: true,
+        ),
+      );
+
+      await state.updateAddress(addr1.copyWith(city: 'Seattle', zipCode: '98101'));
+      expect(state.currentUser?.addresses.length, 1);
+      expect(state.currentUser?.addresses.first.city, 'Seattle');
+      expect(state.currentUser?.addresses.first.zipCode, '98101');
+
+      state.emitPushNotification(
+        title: 'Flash Promo',
+        body: '20% off today',
+        isPromo: true,
+      );
+      expect(state.notifications, isEmpty);
+
+      state.emitPushNotification(
+        title: 'Order Update',
+        body: 'Your order is packed',
+        isPromo: false,
+      );
+      expect(state.notifications.length, 1);
+      expect(state.notifications.first.title, 'Order Update');
+    },
+  );
+
+  test('Validators.phone rejects invalid/dummy numbers & accepts real ones', () {
+    expect(Validators.phone('', required: true), isNotNull);
+    expect(Validators.phone('12345', required: true), isNotNull);
+    expect(Validators.phone('abc1234567', required: true), isNotNull);
+    expect(Validators.phone('123+4567890', required: true), isNotNull);
+    expect(Validators.phone('9999999999', required: true), isNotNull);
+    expect(Validators.phone('0000000000', required: true), isNotNull);
+    expect(Validators.phone('1234567890', required: true), isNotNull);
+    expect(Validators.phone('+1 415 555 0192', required: true), isNull);
+    expect(Validators.phone('9825012345', required: true), isNull);
+  });
+
+  test('2FA checkout OTP rejects arbitrary 6-digit codes', () async {
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState(enableFirebase: false);
+    addTearDown(state.dispose);
+
+    await state.updateUserProfile(
+      const AppUser(
+        uid: 'u-2fa',
+        name: 'Sam',
+        email: 'sam@snapmart.test',
+        role: AppRole.user,
+      ),
+    );
+    await state.requestTwoFactorEmailOtp();
+
+    expect(state.verifyTwoFactorEmailOtp('482910'), isNotNull);
+    expect(state.verifyTwoFactorEmailOtp('111111'), isNotNull);
+    expect(state.verifyTwoFactorEmailOtp('000000'), isNotNull);
+    expect(state.verifyTwoFactorEmailOtp('123456'), contains('Resend Code'));
+  });
+
+  testWidgets('HomeScreen omits theme buttons and 24/7 Help button', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState(enableFirebase: false);
+    addTearDown(state.dispose);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: state,
+        child: MaterialApp(
+          theme: AppTheme.buildTheme(StoreThemeStyle.softMinimalistClay, false),
+          home: Scaffold(
+            body: HomeScreen(
+              onOpenSearch: ({startVoice = false, startImage = false}) {},
+              onOpenCart: () {},
+              onOpenNotifications: () {},
+              onOpenSupport: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.palette_outlined), findsNothing);
+    expect(find.byIcon(Icons.dark_mode_rounded), findsNothing);
+    expect(find.byIcon(Icons.light_mode_rounded), findsNothing);
+    expect(find.text('24/7 Help'), findsNothing);
+  });
+
+  test(
+    'AppState updates Email OTP config and returns explicit setup error when unconfigured',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final state = AppState(enableFirebase: false);
+      addTearDown(state.dispose);
+      await Future<void>.delayed(Duration.zero);
+
+      await state.updateUserProfile(
+        const AppUser(
+          uid: 'u-otp-cfg',
+          name: 'Sam',
+          email: 'sam@snapmart.test',
+          role: AppRole.user,
+        ),
+      );
+      expect(state.isEmailOtpConfigured, true);
+
+      await state.updateEmailOtpSettings(
+        webhookUrl: '',
+        emailJsServiceId: '',
+        emailJsTemplateId: '',
+        emailJsPublicKey: '',
+      );
+      expect(state.isEmailOtpConfigured, false);
+      final missingRes = await state.requestTwoFactorEmailOtp();
+      expect(missingRes.emailQueued, false);
+      expect(missingRes.error, contains('Email sender not connected yet'));
+
+      await state.updateEmailOtpSettings(
+        webhookUrl: 'https://script.google.com/macros/u/1/s/demo/exec',
+        emailJsServiceId: '',
+        emailJsTemplateId: '',
+        emailJsPublicKey: '',
+      );
+      expect(state.isEmailOtpConfigured, true);
+      expect(
+        state.emailOtpWebhookUrl,
+        'https://script.google.com/macros/s/demo/exec',
+      );
+    },
+  );
+
+  test('Product galleryUrls deduplicates, variant swatches & compare work', () async {
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState(enableFirebase: false);
+    addTearDown(state.dispose);
+    await Future<void>.delayed(Duration.zero);
+
+    final p1 = Product(
+      id: 'g-1',
+      name: 'Alpha Headphones',
+      brand: 'SnapMart',
+      category: 'Tech & Gaming',
+      description: 'Wireless ANC headphones',
+      price: 100,
+      imageUrl: 'https://example.com/main.jpg',
+      galleryUrls: const [
+        'https://example.com/main.jpg',
+        'https://example.com/side.jpg',
+      ],
+      variants: const ['Obsidian Black', 'Cobalt Blue'],
+      createdAt: DateTime.now(),
+    );
+    final p2 = p1.copyWith(id: 'g-2', name: 'Beta Watch');
+    final p3 = p1.copyWith(id: 'g-3', name: 'Gamma Speaker');
+
+    expect(p1.allGalleryUrls, [
+      'https://example.com/main.jpg',
+      'https://example.com/side.jpg',
+    ]);
+    expect(resolveVariantSwatchColor('Obsidian Black'), isNotNull);
+    expect(resolveVariantSwatchColor('Cobalt Blue'), isNotNull);
+    expect(resolveVariantSwatchColor('Standard'), isNull);
+
+    await state.upsertProduct(p1);
+    await state.upsertProduct(p2);
+    await state.upsertProduct(p3);
+
+    expect(state.toggleCompare(p1), isNull);
+    expect(state.toggleCompare(p2), isNull);
+    expect(state.comparedProducts.length, 2);
+    expect(state.toggleCompare(p3), isNotNull);
+    state.clearCompare();
+    expect(state.comparedProducts, isEmpty);
+  });
+
+  test(
+    'Loyalty points earn on delivery, redeem/cancel cleanly, restock notifies, & invoice PDF builds',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final state = AppState(enableFirebase: false);
+      addTearDown(state.dispose);
+      await Future<void>.delayed(Duration.zero);
+
+      const address = ShippingAddress(
+        id: 'addr-rw',
+        label: 'Home',
+        fullName: 'Rewards Tester',
+        phone: '9825012345',
+        street: '10 Park Ave',
+        city: 'Austin',
+        zipCode: '78701',
+        isDefault: true,
+      );
+      await state.updateUserProfile(
+        const AppUser(
+          uid: 'u-rw',
+          name: 'Rewards Tester',
+          email: 'rewards@snapmart.test',
+          role: AppRole.user,
+          addresses: [address],
+          rewardPoints: 100, // Worth $5.00
+        ),
+      );
+
+      final item = Product(
+        id: 'rw-1',
+        name: 'SnapMart Studio Lamp',
+        brand: 'SnapMart',
+        category: 'Home & Living',
+        description: 'Warm ambient LED desk lamp',
+        price: 50,
+        imageUrl: 'https://example.com/lamp.jpg',
+        stock: 0,
+        createdAt: DateTime.now(),
+      );
+      await state.upsertProduct(item);
+
+      // Subscribe to restock alert when 0 stock, then restock via quickAdjustStock
+      await state.toggleRestockAlert(item.id);
+      expect(state.hasRestockAlert(item.id), true);
+      await state.quickAdjustStock(item.id, 5);
+      expect(state.hasRestockAlert(item.id), false);
+      expect(state.notifications.first.title, contains('Back in Stock'));
+
+      // Redeem points at checkout -> deducts 100 pts ($5.00 off $50.00)
+      state.addToCart(state.products.firstWhere((p) => p.id == item.id));
+      final orderRes = await state.placeOrder(
+        address: address,
+        paymentMethod: 'Card',
+        expressDelivery: false,
+        redeemPoints: true,
+      );
+      expect(orderRes.error, isNull);
+      final order = orderRes.order!;
+      expect(order.pointsRedeemed, 100);
+      expect(order.pointsDiscount, 5.0);
+      expect(state.userRewardPoints, 0);
+
+      // Deliver order -> earns points = order.total.floor()
+      await state.advanceOrderStatus(order.id, OrderStatus.delivered);
+      expect(state.userRewardPoints, order.total.floor());
+
+      // Generate Invoice PDF bytes
+      final pdfBytes = await buildOrderInvoicePdf(order, storeName: 'SnapMart');
+      expect(pdfBytes.length, greaterThan(500));
+      expect(String.fromCharCodes(pdfBytes.take(5)), '%PDF-');
+    },
+  );
+}
