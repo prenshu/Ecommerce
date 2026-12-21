@@ -86,7 +86,7 @@ class AppState extends ChangeNotifier {
   final Map<String, Timer> _liveTrackingTimers = {};
 
   static const String defaultEmailOtpWebhookUrl =
-      'https://script.google.com/macros/s/AKfycbx_ZN9IvGfvbdyAXYMxTKercIZJInmvdFsCM0t5Sqi7tKHWHGIgyQZpnz50JYSgDydF/exec';
+      'https://script.google.com/macros/s/AKfycbymzcQSTHeRjxEjDIXk9ofLhGPOmS5r0AFoSriBK97SQRVFmCdq0cakSPPk8d2jR3Kl/exec';
 
   // Two-Factor Email OTP challenge & transport settings
   String? _twoFactorCode;
@@ -738,9 +738,18 @@ function doPost(e) {
   }
 
   String _normalizeAppsScriptUrl(String raw) {
-    final trimmed = raw.trim();
+    final trimmed = raw.trim().replaceFirst(
+      RegExp(r'/macros/u/\d+/s/'),
+      '/macros/s/',
+    );
     if (trimmed.isEmpty) return '';
-    return trimmed.replaceFirst(RegExp(r'/macros/u/\d+/s/'), '/macros/s/');
+    // Automatically recover if a valid Apps Script URL was accidentally pasted
+    // inside an existing URL string.
+    final matches = RegExp(
+      r'https://script\.google\.com/macros/s/[A-Za-z0-9_-]+/exec',
+    ).allMatches(trimmed).toList();
+    if (matches.isNotEmpty) return matches.last.group(0)!;
+    return trimmed;
   }
 
   Future<String?> updateEmailOtpSettings({
@@ -2375,12 +2384,14 @@ function doPost(e) {
     // 1) Free Google Apps Script Web App Webhook (uses text/plain to avoid Web CORS preflight)
     if (_emailOtpWebhookUrl.trim().isNotEmpty) {
       final cleanUrl = _normalizeAppsScriptUrl(_emailOtpWebhookUrl);
-      if (!cleanUrl.startsWith('https://script.google.com/macros/s/') ||
-          !cleanUrl.endsWith('/exec')) {
+      final validAppsScript = RegExp(
+        r'^https://script\.google\.com/macros/s/[A-Za-z0-9_-]+/exec$',
+      ).hasMatch(cleanUrl);
+      if (!validAppsScript) {
         return (
           emailQueued: false,
           error:
-              'Invalid Apps Script URL. It must start with https://script.google.com/macros/s/ and end with /exec (from Deploy -> Web app).',
+              'Invalid Apps Script URL (looks corrupted or pasted twice). It must match https://script.google.com/macros/s/<ID>/exec.',
         );
       }
       try {

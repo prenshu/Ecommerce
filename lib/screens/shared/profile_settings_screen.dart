@@ -451,9 +451,14 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                 const SizedBox(height: 10),
                 TextField(
                   controller: webhookCtrl,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Option 1: Google Apps Script Web App URL',
                     hintText: 'https://script.google.com/macros/s/.../exec',
+                    suffixIcon: IconButton(
+                      tooltip: 'Clear URL',
+                      icon: const Icon(Icons.clear_rounded, size: 18),
+                      onPressed: () => webhookCtrl.clear(),
+                    ),
                   ),
                 ),
                 Align(
@@ -535,6 +540,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                         emailJsPublicKey: publicKeyCtrl.text,
                       );
                       final target = state.currentUser?.email ?? '';
+                      webhookCtrl.text = state.emailOtpWebhookUrl;
                       final res = await state.sendTestEmailOtp(target);
                       if (!ctx.mounted) return;
                       setDialogState(() {
