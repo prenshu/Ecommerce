@@ -26,12 +26,16 @@ class WishlistScreen extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
             child: Row(
               children: [
-                Text(
-                  'Saved Wishlist',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w900,
-                    color: tokens.textPrimary,
+                Flexible(
+                  child: Text(
+                    'Saved Wishlist',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w900,
+                      color: tokens.textPrimary,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),

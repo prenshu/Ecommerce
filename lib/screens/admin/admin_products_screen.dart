@@ -20,42 +20,6 @@ class AdminProductsScreen extends StatefulWidget {
 
 class _AdminProductsScreenState extends State<AdminProductsScreen> {
   String _search = '';
-  bool _isBatchBusy = false;
-
-  Future<void> _import50Items() async {
-    final messenger = ScaffoldMessenger.of(context);
-    setState(() => _isBatchBusy = true);
-    try {
-      await context.read<AppState>().importCatalog50();
-      if (!mounted) return;
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text('50 proper products published to Firestore & Storefront!'),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      messenger.showSnackBar(
-        SnackBar(content: Text('Import failed: $e')),
-      );
-    } finally {
-      if (mounted) setState(() => _isBatchBusy = false);
-    }
-  }
-
-  Future<void> _clearAllItems() async {
-    final messenger = ScaffoldMessenger.of(context);
-    setState(() => _isBatchBusy = true);
-    try {
-      await context.read<AppState>().clearAllProducts();
-      if (!mounted) return;
-      messenger.showSnackBar(
-        const SnackBar(content: Text('All products cleared (0 items, 0 stock).')),
-      );
-    } finally {
-      if (mounted) setState(() => _isBatchBusy = false);
-    }
-  }
 
   Future<void> _openBulkDiscountDialog() async {
     final state = context.read<AppState>();
@@ -264,7 +228,10 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                   const SizedBox(height: 12),
 
                   // Optional Gallery Upload + URL
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       OutlinedButton.icon(
                         onPressed: () async {
@@ -287,14 +254,12 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                               : 'Photo Uploaded ✓',
                         ),
                       ),
-                      if (localBase64 != null) ...[
-                        const SizedBox(width: 8),
+                      if (localBase64 != null)
                         TextButton(
                           onPressed: () =>
                               setModalState(() => localBase64 = null),
                           child: const Text('Use URL'),
                         ),
-                      ],
                     ],
                   ),
                   const SizedBox(height: 10),
@@ -386,13 +351,16 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                       Expanded(
                         child: DropdownButtonFormField<String>(
                           initialValue: deliveryTag,
+                          isExpanded: true,
                           decoration: const InputDecoration(
                             labelText: 'Delivery Speed',
                           ),
                           items: deliveryTags
                               .map(
-                                (d) =>
-                                    DropdownMenuItem(value: d, child: Text(d)),
+                                (d) => DropdownMenuItem(
+                                  value: d,
+                                  child: Text(d, overflow: TextOverflow.ellipsis),
+                                ),
                               )
                               .toList(),
                           onChanged: (v) {
@@ -426,7 +394,7 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                     TextFormField(
                       controller: galleryUrlsCtrl,
                       decoration: const InputDecoration(
-                        labelText: 'Extra Gallery Image URLs (comma-separated, opt)',
+                        labelText: 'Extra Gallery URLs (opt)',
                         hintText: 'https://..., https://...',
                       ),
                     ),
@@ -571,16 +539,11 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                 ),
                 PopupMenuButton<String>(
                   tooltip: 'Bulk Catalog Actions',
-                  enabled: !_isBatchBusy,
                   onSelected: (val) {
-                    if (val == 'import50') {
-                      _import50Items();
-                    } else if (val == 'discount') {
+                    if (val == 'discount') {
                       _openBulkDiscountDialog();
                     } else if (val == 'cats') {
                       _openCategoriesTagsDialog();
-                    } else if (val == 'clear') {
-                      _clearAllItems();
                     }
                   },
                   itemBuilder: (_) => const [
@@ -598,22 +561,6 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                         dense: true,
                         leading: Icon(Icons.category_outlined),
                         title: Text('Manage Categories & Speeds'),
-                      ),
-                    ),
-                    PopupMenuItem(
-                      value: 'import50',
-                      child: ListTile(
-                        dense: true,
-                        leading: Icon(Icons.playlist_add_check_rounded),
-                        title: Text('Import 50 Proper Items'),
-                      ),
-                    ),
-                    PopupMenuItem(
-                      value: 'clear',
-                      child: ListTile(
-                        dense: true,
-                        leading: Icon(Icons.delete_sweep_outlined),
-                        title: Text('Reset Inventory to 0'),
                       ),
                     ),
                   ],
@@ -659,26 +606,10 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                             style: TextStyle(color: tokens.textMuted),
                           ),
                           const SizedBox(height: 14),
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 10,
-                            alignment: WrapAlignment.center,
-                            children: [
-                              BuyPrimaryButton(
-                                label: 'Add First Item',
-                                icon: Icons.add_rounded,
-                                onPressed: () => _openProductEditor(),
-                              ),
-                              OutlinedButton.icon(
-                                onPressed: _isBatchBusy ? null : _import50Items,
-                                icon: const Icon(Icons.playlist_add_check_rounded),
-                                label: Text(
-                                  _isBatchBusy
-                                      ? 'Publishing 50 Items...'
-                                      : 'Import 50 Proper Items',
-                                ),
-                              ),
-                            ],
+                          BuyPrimaryButton(
+                            label: 'Add First Item',
+                            icon: Icons.add_rounded,
+                            onPressed: () => _openProductEditor(),
                           ),
                         ],
                       ),
@@ -715,13 +646,18 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                             ),
                             Text(
                               '${p.brand} • ${p.category} • ${p.deliveryTag}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 11.5,
                                 color: tokens.textMuted,
                               ),
                             ),
                             const SizedBox(height: 4),
-                            Row(
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 Text(
                                   state.formatPrice(p.price),
@@ -729,43 +665,47 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                                     fontWeight: FontWeight.w900,
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-                                InkWell(
-                                  onTap: p.stock > 0
-                                      ? () => state.quickAdjustStock(p.id, -1)
-                                      : null,
-                                  child: const Padding(
-                                    padding: EdgeInsets.all(2),
-                                    child: Icon(
-                                      Icons.remove_circle_outline,
-                                      size: 18,
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    InkWell(
+                                      onTap: p.stock > 0
+                                          ? () => state.quickAdjustStock(p.id, -1)
+                                          : null,
+                                      child: const Padding(
+                                        padding: EdgeInsets.all(2),
+                                        child: Icon(
+                                          Icons.remove_circle_outline,
+                                          size: 18,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                ),
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 5,
-                                  ),
-                                  child: Text(
-                                    '${p.stock}',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w800,
-                                      color: p.stock <= state.lowStockThreshold
-                                          ? const Color(0xFFF59E0B)
-                                          : const Color(0xFF10B981),
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 5,
+                                      ),
+                                      child: Text(
+                                        '${p.stock}',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                          color: p.stock <= state.lowStockThreshold
+                                              ? const Color(0xFFF59E0B)
+                                              : const Color(0xFF10B981),
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                ),
-                                InkWell(
-                                  onTap: () => state.quickAdjustStock(p.id, 1),
-                                  child: const Padding(
-                                    padding: EdgeInsets.all(2),
-                                    child: Icon(
-                                      Icons.add_circle_outline,
-                                      size: 18,
+                                    InkWell(
+                                      onTap: () => state.quickAdjustStock(p.id, 1),
+                                      child: const Padding(
+                                        padding: EdgeInsets.all(2),
+                                        child: Icon(
+                                          Icons.add_circle_outline,
+                                          size: 18,
+                                        ),
+                                      ),
                                     ),
-                                  ),
+                                  ],
                                 ),
                               ],
                             ),

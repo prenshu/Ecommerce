@@ -137,7 +137,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
 
-        // Smart Search Bar Shortcut (Text + Voice + Image Search)
+        // Smart Search Bar Shortcut
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -156,6 +156,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         padding: const EdgeInsets.symmetric(vertical: 6),
                         child: Text(
                           'Search products, brands, or tags...',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: tokens.textMuted,
                             fontSize: 13.5,
@@ -163,21 +165,6 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: 'Voice Search',
-                    visualDensity: VisualDensity.compact,
-                    icon: Icon(Icons.mic_none_rounded, color: tokens.textPrimary),
-                    onPressed: () => widget.onOpenSearch(startVoice: true),
-                  ),
-                  IconButton(
-                    tooltip: 'Visual Image Search',
-                    visualDensity: VisualDensity.compact,
-                    icon: Icon(
-                      Icons.camera_alt_outlined,
-                      color: tokens.textPrimary,
-                    ),
-                    onPressed: () => widget.onOpenSearch(startImage: true),
                   ),
                 ],
               ),
@@ -192,7 +179,7 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 const SizedBox(height: 10),
                 SizedBox(
-                  height: 196,
+                  height: 214,
                   child: PageView.builder(
                     controller: _heroController,
                     itemCount: heroCount,
@@ -254,7 +241,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                         Container(
                                           padding: const EdgeInsets.symmetric(
                                             horizontal: 8,
-                                            vertical: 4,
+                                            vertical: 3,
                                           ),
                                           decoration: BoxDecoration(
                                             color: tokens.surfaceSubtle,
@@ -266,6 +253,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                             banner != null
                                                 ? banner.badge
                                                 : 'FEATURED • ${item!.deliveryTag}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
                                               fontSize: 10,
                                               fontWeight: FontWeight.w800,
@@ -273,21 +262,23 @@ class _HomeScreenState extends State<HomeScreen> {
                                             ),
                                           ),
                                         ),
-                                        const SizedBox(height: 8),
-                                        Text(
-                                          banner != null
-                                              ? banner.title
-                                              : item!.name,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 16.5,
-                                            fontWeight: FontWeight.w900,
-                                            color: tokens.textPrimary,
-                                            height: 1.15,
+                                        const SizedBox(height: 6),
+                                        Flexible(
+                                          child: Text(
+                                            banner != null
+                                                ? banner.title
+                                                : item!.name,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w900,
+                                              color: tokens.textPrimary,
+                                              height: 1.15,
+                                            ),
                                           ),
                                         ),
-                                        const SizedBox(height: 6),
+                                        const SizedBox(height: 4),
                                         Text(
                                           banner != null
                                               ? banner.subtitle
@@ -295,12 +286,13 @@ class _HomeScreenState extends State<HomeScreen> {
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
-                                            fontSize: banner != null ? 12.5 : 16,
+                                            fontSize: banner != null ? 12 : 15.5,
                                             fontWeight: FontWeight.w900,
                                             color: tokens.secondaryAccent,
                                           ),
                                         ),
                                         const Spacer(),
+                                        const SizedBox(height: 4),
                                         BuyPrimaryButton(
                                           label: banner != null
                                               ? 'Explore'

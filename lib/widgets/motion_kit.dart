@@ -232,7 +232,7 @@ class SquashSwitch extends StatefulWidget {
 }
 
 class _SquashSwitchState extends State<SquashSwitch>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _ctrl;
   late final AnimationController _pressCtrl;
 

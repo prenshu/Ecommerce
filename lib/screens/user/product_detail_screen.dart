@@ -560,8 +560,11 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 ),
                 const SizedBox(height: 16),
 
-                // Category, Stock & Rating Row
-                Row(
+                // Category, Stock & Rating Row (wraps cleanly on narrow phones)
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -581,7 +584,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
@@ -625,19 +627,23 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                         ],
                       ),
                     ),
-                    const Spacer(),
-                    Icon(
-                      Icons.star_rounded,
-                      color: tokens.ratingBadgeColor,
-                      size: 18,
-                    ),
-                    const SizedBox(width: 3),
-                    Text(
-                      '${product.rating} (${product.reviewCount})',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: tokens.textPrimary,
-                      ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.star_rounded,
+                          color: tokens.ratingBadgeColor,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          '${product.rating} (${product.reviewCount})',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),

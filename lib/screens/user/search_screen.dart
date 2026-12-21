@@ -619,26 +619,12 @@ class _SearchScreenState extends State<SearchScreen> {
                     decoration: InputDecoration(
                       hintText: 'Smart search products, brands...',
                       prefixIcon: const Icon(Icons.search_rounded),
-                      suffixIcon: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (_query.isNotEmpty)
-                            IconButton(
+                      suffixIcon: _query.isNotEmpty
+                          ? IconButton(
                               icon: const Icon(Icons.clear_rounded, size: 18),
                               onPressed: () => _applyQuery(''),
-                            ),
-                          IconButton(
-                            tooltip: 'Voice Search',
-                            icon: const Icon(Icons.mic_none_rounded),
-                            onPressed: _openVoiceSearch,
-                          ),
-                          IconButton(
-                            tooltip: 'Image Search',
-                            icon: const Icon(Icons.camera_alt_outlined),
-                            onPressed: _openImageSearch,
-                          ),
-                        ],
-                      ),
+                            )
+                          : null,
                     ),
                   ),
                 ),
