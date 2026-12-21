@@ -7,7 +7,7 @@ import 'services/app_state.dart';
 import 'theme/app_theme.dart';
 import 'widgets/common_widgets.dart';
 import 'widgets/motion_kit.dart';
-
+// h
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const EcommerceApp());
