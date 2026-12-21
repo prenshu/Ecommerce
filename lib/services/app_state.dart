@@ -30,6 +30,7 @@ class AppState extends ChangeNotifier {
   bool _firebaseReady = false;
   bool _googleSignInInitialized = false;
   bool _isBootstrapping = true;
+  bool _isLoadingProducts = false;
   int? _requestedUserTab;
 
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _productsSub;
@@ -121,6 +122,7 @@ function doPost(e) {
 
   // Getters
   bool get isBootstrapping => _isBootstrapping;
+  bool get isLoadingProducts => _isLoadingProducts;
   bool get firebaseReady => _firebaseReady;
   StoreThemeStyle get themeStyle => _themeStyle;
   bool get isDarkMode => _isDarkMode;
@@ -222,8 +224,22 @@ function doPost(e) {
     return tab;
   }
 
+  final Map<String, Product> _productsById = {};
+
+  void _rebuildProductIndex() {
+    _productsById
+      ..clear()
+      ..addEntries(_products.map((p) => MapEntry(p.id, p)));
+  }
+
   Product liveProductFor(Product fallback) {
-    return _products.where((p) => p.id == fallback.id).firstOrNull ?? fallback;
+    final indexed = _productsById[fallback.id];
+    if (indexed != null) return indexed;
+    if (_productsById.isEmpty && _products.isNotEmpty) {
+      _rebuildProductIndex();
+      return _productsById[fallback.id] ?? fallback;
+    }
+    return fallback;
   }
 
   int get cartCount => _cart.fold<int>(0, (acc, i) => acc + i.quantity);
@@ -240,10 +256,16 @@ function doPost(e) {
   List<Product> get wishlistProducts =>
       _products.where((p) => _wishlistIds.contains(p.id)).toList();
 
-  List<Product> get comparedProducts => _compareIds
-      .map((id) => _products.where((p) => p.id == id).firstOrNull)
-      .whereType<Product>()
-      .toList();
+  List<Product> get comparedProducts {
+    if (_compareIds.isEmpty) return const [];
+    if (_productsById.isEmpty && _products.isNotEmpty) {
+      _rebuildProductIndex();
+    }
+    return _compareIds
+        .map((id) => _productsById[id])
+        .whereType<Product>()
+        .toList();
+  }
 
   bool isCompared(String productId) => _compareIds.contains(productId);
 
@@ -543,18 +565,27 @@ function doPost(e) {
 
   void _subscribeToProducts() {
     _productsSub?.cancel();
+    if (_products.isEmpty) {
+      _isLoadingProducts = true;
+      notifyListeners();
+    }
     _productsSub = FirebaseFirestore.instance
         .collection('products')
         .snapshots()
         .listen(
           (snap) {
+            _isLoadingProducts = false;
             _products = snap.docs
                 .map((d) => Product.fromMap({...d.data(), 'id': d.id}))
                 .toList()
               ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+            _rebuildProductIndex();
             notifyListeners();
           },
-          onError: (_) {},
+          onError: (_) {
+            _isLoadingProducts = false;
+            notifyListeners();
+          },
         );
   }
 
@@ -687,15 +718,12 @@ function doPost(e) {
 
   Future<void> setThemeStyle(StoreThemeStyle style, {bool? darkOverride}) async {
     _themeStyle = style;
+    // Preserve the user's chosen Light/Dark mode when switching theme colors.
     if (darkOverride != null) {
       _isDarkMode = darkOverride;
-    } else if (style == StoreThemeStyle.midnightNeon) {
-      _isDarkMode = true;
-    } else {
-      _isDarkMode = false;
+      await _prefs?.setBool('is_dark_mode', _isDarkMode);
     }
     await _prefs?.setInt('theme_style', style.index);
-    await _prefs?.setBool('is_dark_mode', _isDarkMode);
     notifyListeners();
   }
 
@@ -1230,11 +1258,18 @@ function doPost(e) {
     final suggestions = <String>{};
     for (final p in _products) {
       if (p.name.toLowerCase().contains(q)) suggestions.add(p.name);
+      if (suggestions.length >= 6) break;
       if (p.brand.toLowerCase().contains(q)) suggestions.add(p.brand);
+      if (suggestions.length >= 6) break;
       if (p.category.toLowerCase().contains(q)) suggestions.add(p.category);
+      if (suggestions.length >= 6) break;
       for (final t in p.tags) {
-        if (t.toLowerCase().contains(q)) suggestions.add(t);
+        if (t.toLowerCase().contains(q)) {
+          suggestions.add(t);
+          if (suggestions.length >= 6) break;
+        }
       }
+      if (suggestions.length >= 6) break;
     }
     return suggestions.take(6).toList();
   }
@@ -1526,6 +1561,7 @@ function doPost(e) {
           stock: (p.stock - item.quantity).clamp(0, 99999),
         );
         _products[pIdx] = updatedProd;
+        _productsById[updatedProd.id] = updatedProd;
         if (_firebaseReady) {
           unawaited(
             FirebaseFirestore.instance
@@ -1763,6 +1799,7 @@ function doPost(e) {
         final p = _products[pIdx];
         final restored = p.copyWith(stock: p.stock + item.quantity);
         _products[pIdx] = restored;
+        _productsById[restored.id] = restored;
         if (_firebaseReady) {
           unawaited(
             FirebaseFirestore.instance
@@ -1879,6 +1916,7 @@ function doPost(e) {
         reviewCount: p.reviewCount + 1,
       );
       _products[pIdx] = updatedProd;
+      _productsById[updatedProd.id] = updatedProd;
       if (_firebaseReady) {
         unawaited(
           FirebaseFirestore.instance
@@ -1933,6 +1971,7 @@ function doPost(e) {
     } else {
       _products.insert(0, product);
     }
+    _productsById[product.id] = product;
 
     if (_firebaseReady) {
       await FirebaseFirestore.instance
@@ -1956,6 +1995,7 @@ function doPost(e) {
       await batch.commit();
     }
     _products = List<Product>.from(batchItems);
+    _rebuildProductIndex();
     notifyListeners();
   }
 
@@ -1972,6 +2012,7 @@ function doPost(e) {
       }
     }
     _products = [];
+    _productsById.clear();
     _cart.clear();
     _wishlistIds.clear();
     _persistCart();
@@ -1981,6 +2022,7 @@ function doPost(e) {
 
   Future<void> deleteProduct(String productId) async {
     _products.removeWhere((p) => p.id == productId);
+    _productsById.remove(productId);
     _cart.removeWhere((c) => c.product.id == productId);
     _wishlistIds.remove(productId);
     _persistCart();
@@ -2004,6 +2046,7 @@ function doPost(e) {
     final nextStock = (p.stock + delta).clamp(0, 99999);
     final updated = p.copyWith(stock: nextStock);
     _products[idx] = updated;
+    _productsById[updated.id] = updated;
     if (_firebaseReady) {
       await FirebaseFirestore.instance
           .collection('products')
@@ -2033,6 +2076,7 @@ function doPost(e) {
       final discounted = double.parse((base * (1 - pct / 100)).toStringAsFixed(2));
       final updated = p.copyWith(originalPrice: base, price: discounted);
       _products[i] = updated;
+      _productsById[updated.id] = updated;
       batch?.set(col!.doc(updated.id), updated.toMap());
       count++;
     }
@@ -2074,6 +2118,7 @@ function doPost(e) {
           createdAt: p.createdAt,
         );
         _products[i] = restored;
+        _productsById[restored.id] = restored;
         batch?.set(col!.doc(restored.id), restored.toMap());
         count++;
       }
@@ -2088,17 +2133,20 @@ function doPost(e) {
   // ==================== ADMIN PROMOS, BANNERS, USERS & FULFILLMENT ====================
 
   Future<void> upsertPromo(PromoCodeModel promo) async {
-    final idx = _promos.indexWhere((p) => p.id == promo.id);
+    final normalized = promo.discountType == PromoDiscountType.percent
+        ? promo.copyWith(value: promo.value.clamp(0.0, 100.0))
+        : promo;
+    final idx = _promos.indexWhere((p) => p.id == normalized.id);
     if (idx >= 0) {
-      _promos[idx] = promo;
+      _promos[idx] = normalized;
     } else {
-      _promos.insert(0, promo);
+      _promos.insert(0, normalized);
     }
     if (_firebaseReady) {
       await FirebaseFirestore.instance
           .collection('promos')
-          .doc(promo.id)
-          .set(promo.toMap())
+          .doc(normalized.id)
+          .set(normalized.toMap())
           .catchError((_) {});
     }
     notifyListeners();

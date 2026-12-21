@@ -45,17 +45,20 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
   bool _cvvFocused = false;
   bool _placingOrder = false;
 
+  late final Listenable _cardListenable;
+
   @override
   void initState() {
     super.initState();
     _cvvFocus.addListener(() {
       if (mounted) setState(() => _cvvFocused = _cvvFocus.hasFocus);
     });
-    for (final c in [_cardNumCtrl, _cardExpCtrl, _cardCvvCtrl, _cardHolderCtrl]) {
-      c.addListener(() {
-        if (mounted) setState(() {});
-      });
-    }
+    _cardListenable = Listenable.merge([
+      _cardNumCtrl,
+      _cardExpCtrl,
+      _cardCvvCtrl,
+      _cardHolderCtrl,
+    ]);
     final user = context.read<AppState>().currentUser;
     if (user != null) {
       _addrNameCtrl.text = user.name;
@@ -91,6 +94,19 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
   double _discountFor(double subtotal) {
     if (_appliedPromo == null) return 0;
     return context.read<AppState>().validatePromo(_appliedPromo!, subtotal).discount;
+  }
+
+  void _removePromo() {
+    final removed = _appliedPromo;
+    setState(() {
+      _appliedPromo = null;
+      _promoCtrl.clear();
+    });
+    if (removed != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Promo $removed removed.')),
+      );
+    }
   }
 
   void _applyPromo() {
@@ -472,16 +488,27 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
                         Expanded(
                           child: TextField(
                             controller: _promoCtrl,
-                            decoration: const InputDecoration(
+                            decoration: InputDecoration(
                               hintText: 'Enter promo code',
                               isDense: true,
+                              suffixIcon: _appliedPromo != null
+                                  ? IconButton(
+                                      tooltip: 'Remove Promo',
+                                      icon: const Icon(
+                                        Icons.close_rounded,
+                                        size: 18,
+                                      ),
+                                      onPressed: _removePromo,
+                                    )
+                                  : null,
                             ),
                           ),
                         ),
                         const SizedBox(width: 6),
                         OutlinedButton(
-                          onPressed: _applyPromo,
-                          child: const Text('Apply'),
+                          onPressed:
+                              _appliedPromo != null ? _removePromo : _applyPromo,
+                          child: Text(_appliedPromo != null ? 'Remove' : 'Apply'),
                         ),
                         const SizedBox(width: 4),
                         IconButton(
@@ -495,12 +522,35 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
                         ),
                       ],
                     ),
+                    if (_appliedPromo != null) ...[
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: InputChip(
+                          avatar: const Icon(
+                            Icons.check_circle_rounded,
+                            size: 16,
+                            color: Color(0xFF10B981),
+                          ),
+                          label: Text(
+                            '$_appliedPromo applied (-${state.formatPrice(discount)})',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          deleteIcon: const Icon(Icons.close_rounded, size: 16),
+                          deleteButtonTooltipMessage: 'Remove promo code',
+                          onDeleted: _removePromo,
+                        ),
+                      ),
+                    ],
                     if (state.userRewardPoints > 0) ...[
                       const SizedBox(height: 6),
                       Builder(
                         builder: (context) {
                           final maxPts = state.previewPointsRedemption(afterPromo);
-                          return SwitchListTile(
+                          return SquashSwitchListTile(
                             dense: true,
                             contentPadding: EdgeInsets.zero,
                             secondary: Icon(
@@ -711,12 +761,15 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
               ),
               if (_paymentType == 'Card') ...[
                 const SizedBox(height: 12),
-                InteractiveCreditCard3D(
-                  cardNumber: _cardNumCtrl.text,
-                  holderName: _cardHolderCtrl.text,
-                  expiry: _cardExpCtrl.text,
-                  cvv: _cardCvvCtrl.text,
-                  showBack: _cvvFocused,
+                AnimatedBuilder(
+                  animation: _cardListenable,
+                  builder: (_, _) => InteractiveCreditCard3D(
+                    cardNumber: _cardNumCtrl.text,
+                    holderName: _cardHolderCtrl.text,
+                    expiry: _cardExpCtrl.text,
+                    cvv: _cardCvvCtrl.text,
+                    showBack: _cvvFocused,
+                  ),
                 ),
                 const SizedBox(height: 14),
                 Form(
@@ -884,14 +937,21 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
                             ),
                             const SizedBox(width: 8),
                             ElevatedButton(
-                              onPressed: eligible
+                              onPressed: _appliedPromo == p.code
                                   ? () {
-                                      _promoCtrl.text = p.code;
                                       Navigator.pop(ctx);
-                                      _applyPromo();
+                                      _removePromo();
                                     }
-                                  : null,
-                              child: const Text('Apply'),
+                                  : (eligible
+                                      ? () {
+                                          _promoCtrl.text = p.code;
+                                          Navigator.pop(ctx);
+                                          _applyPromo();
+                                        }
+                                      : null),
+                              child: Text(
+                                _appliedPromo == p.code ? 'Remove' : 'Apply',
+                              ),
                             ),
                           ],
                         ),

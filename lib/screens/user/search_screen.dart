@@ -473,7 +473,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     )
                     .toList(),
               ),
-              SwitchListTile(
+              SquashSwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('In-Stock Items Only'),
                 value: _inStockOnly,
@@ -497,15 +497,43 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
+  // Memoized search results to avoid re-filtering/re-sorting on unrelated rebuilds
+  List<Product>? _cachedResults;
+  List<Product>? _lastProductsRef;
+  String? _lastQuery;
+  String? _lastCategory;
+  RangeValues? _lastPriceRange;
+  double? _lastMinRating;
+  bool? _lastInStockOnly;
+  ProductSortOption? _lastSort;
+  String? _lastVisualSummary;
+
   List<Product> _filteredProducts(AppState state) {
+    final products = state.products;
+    final canReuse = _cachedResults != null &&
+        _lastProductsRef != null &&
+        _lastProductsRef!.length == products.length &&
+        _lastQuery == _query &&
+        _lastCategory == _selectedCategory &&
+        _lastPriceRange == _priceRange &&
+        _lastMinRating == _minRating &&
+        _lastInStockOnly == _inStockOnly &&
+        _lastSort == _sort &&
+        _lastVisualSummary == _visualSearchSummary &&
+        (_lastProductsRef!.isEmpty ||
+            identical(_lastProductsRef!.first, products.first));
+    if (canReuse) return _cachedResults!;
+
     List<Product> base;
     if (_visualSearchSummary != null) {
       base = state.visualImageSearchMatches(_visualSearchSummary!);
     } else {
-      base = List<Product>.from(state.products);
+      base = List<Product>.from(products);
     }
 
     final q = _query.trim().toLowerCase();
+    final tokens =
+        q.isEmpty ? const <String>[] : q.split(' ').where((t) => t.isNotEmpty).toList();
     final results = base.where((p) {
       if (_selectedCategory != 'All' && p.category != _selectedCategory) {
         return false;
@@ -515,12 +543,12 @@ class _SearchScreenState extends State<SearchScreen> {
       }
       if (p.rating < _minRating) return false;
       if (_inStockOnly && p.stock <= 0) return false;
-      if (q.isEmpty) return true;
+      if (tokens.isEmpty) return true;
 
       final hay =
           '${p.name} ${p.brand} ${p.category} ${p.description} ${p.tags.join(' ')}'
               .toLowerCase();
-      return q.split(' ').where((t) => t.isNotEmpty).every(hay.contains);
+      return tokens.every(hay.contains);
     }).toList();
 
     switch (_sort) {
@@ -539,12 +567,28 @@ class _SearchScreenState extends State<SearchScreen> {
       case ProductSortOption.relevance:
         break;
     }
+    _cachedResults = results;
+    _lastProductsRef = products;
+    _lastQuery = _query;
+    _lastCategory = _selectedCategory;
+    _lastPriceRange = _priceRange;
+    _lastMinRating = _minRating;
+    _lastInStockOnly = _inStockOnly;
+    _lastSort = _sort;
+    _lastVisualSummary = _visualSearchSummary;
     return results;
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = context.watch<AppState>();
+    final state = context.read<AppState>();
+    context.select<AppState, ({int productsLen, int recentLen, String currency})>(
+      (s) => (
+        productsLen: s.products.length,
+        recentLen: s.recentSearches.length,
+        currency: s.currentUser?.currency ?? 'USD',
+      ),
+    );
     final tokens = context.storeTokens;
     final suggestions = state.autoSuggestions(_query);
     final results = _filteredProducts(state);

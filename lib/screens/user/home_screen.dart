@@ -509,8 +509,24 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
 
-        // Product Grid or Clean Empty Storefront
-        if (filtered.isEmpty)
+        // Product Grid with Smooth Skeleton Handoff
+        if (state.isLoadingProducts && filtered.isEmpty)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
+            sliver: SliverGrid(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: crossAxisCount,
+                mainAxisSpacing: 12,
+                crossAxisSpacing: 12,
+                childAspectRatio: 0.67,
+              ),
+              delegate: SliverChildBuilderDelegate(
+                (_, _) => const ProductCardSkeleton(),
+                childCount: 6,
+              ),
+            ),
+          )
+        else if (filtered.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,
             child: Center(

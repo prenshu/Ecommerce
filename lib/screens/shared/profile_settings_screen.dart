@@ -9,6 +9,7 @@ import '../../services/app_state.dart';
 import '../../services/validators.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common_widgets.dart';
+import '../../widgets/motion_kit.dart';
 
 class ProfileSettingsScreen extends StatefulWidget {
   const ProfileSettingsScreen({super.key, this.onOpenSupport});
@@ -812,7 +813,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SwitchListTile(
+                SquashSwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   secondary: Icon(
                     state.isDarkMode
@@ -949,7 +950,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                   ),
                 ),
                 const Divider(),
-                SwitchListTile(
+                SquashSwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   secondary: const Icon(Icons.notifications_active_outlined),
                   title: const Text('Live Order Push Notifications'),
@@ -961,7 +962,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                     user.copyWith(pushOrderUpdates: v),
                   ),
                 ),
-                SwitchListTile(
+                SquashSwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   secondary: const Icon(Icons.local_offer_outlined),
                   title: const Text('Flash Drop & Promo Alerts'),
@@ -970,7 +971,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                     user.copyWith(promoAlerts: v),
                   ),
                 ),
-                SwitchListTile(
+                SquashSwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   secondary: const Icon(Icons.receipt_long_outlined),
                   title: const Text('Email Order Receipts'),
@@ -1112,7 +1113,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
             padding: const EdgeInsets.all(14),
             child: Column(
               children: [
-                SwitchListTile(
+                SquashSwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   secondary: const Icon(Icons.security_rounded),
                   title: const Text('Two-Factor Authentication (2FA)'),

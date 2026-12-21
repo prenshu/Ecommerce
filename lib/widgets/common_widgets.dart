@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -123,6 +124,14 @@ class GlassContainer extends StatelessWidget {
   final double? blur;
   final bool enableBlur;
   final Color? color;
+
+  static final Map<double, ImageFilter> _blurFilterCache = {};
+
+  static ImageFilter _cachedBlur(double sigma) =>
+      _blurFilterCache.putIfAbsent(
+        sigma,
+        () => ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -277,10 +286,7 @@ class GlassContainer extends StatelessWidget {
           borderRadius: BorderRadius.circular(radius),
           child: effectiveBlur > 0
               ? BackdropFilter(
-                  filter: ImageFilter.blur(
-                    sigmaX: effectiveBlur,
-                    sigmaY: effectiveBlur,
-                  ),
+                  filter: _cachedBlur(effectiveBlur),
                   child: decorated,
                 )
               : decorated,
@@ -486,6 +492,23 @@ class ProductVisual extends StatelessWidget {
   final BoxFit fit;
   final double borderRadius;
 
+  static final Map<String, Uint8List> _base64Cache = {};
+
+  static Uint8List? _decodeCached(String raw) {
+    final cached = _base64Cache[raw];
+    if (cached != null) return cached;
+    try {
+      final bytes = base64Decode(raw);
+      if (_base64Cache.length >= 80) {
+        _base64Cache.remove(_base64Cache.keys.first);
+      }
+      _base64Cache[raw] = bytes;
+      return bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.storeTokens;
@@ -493,19 +516,30 @@ class ProductVisual extends StatelessWidget {
     Widget image;
     if (product.localImageBase64 != null &&
         product.localImageBase64!.isNotEmpty) {
-      try {
-        final bytes = base64Decode(product.localImageBase64!);
-        image = Image.memory(bytes, fit: fit);
-      } catch (_) {
-        image = _fallbackIcon(product.category);
-      }
+      final bytes = _decodeCached(product.localImageBase64!);
+      image = bytes != null
+          ? Image.memory(
+              bytes,
+              fit: fit,
+              gaplessPlayback: true,
+              filterQuality: FilterQuality.low,
+            )
+          : _fallbackIcon(product.category);
     } else if (product.imageUrl.isNotEmpty) {
       image = Image.network(
         product.imageUrl,
         fit: fit,
+        gaplessPlayback: true,
+        filterQuality: FilterQuality.low,
         loadingBuilder: (context, child, progress) {
-          if (progress == null) return child;
-          return ShimmerBox(borderRadius: borderRadius);
+          return SkeletonHandoff(
+            isLoading: progress != null,
+            duration: const Duration(milliseconds: 240),
+            skeleton: SizedBox.expand(
+              child: ShimmerBox(borderRadius: borderRadius),
+            ),
+            child: SizedBox.expand(child: child),
+          );
         },
         errorBuilder: (_, _, _) => _fallbackIcon(product.category),
       );
@@ -780,10 +814,23 @@ class ProductCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.storeTokens;
-    final state = context.watch<AppState>();
-    final wishlisted = state.isWishlisted(product.id);
-    final compared = state.isCompared(product.id);
-    final lowStock = product.stock > 0 && product.stock <= state.lowStockThreshold;
+    final state = context.read<AppState>();
+    final cardData = context.select<AppState, ({
+      bool wishlisted,
+      bool compared,
+      int lowStockThreshold,
+      String currency,
+    })>(
+      (s) => (
+        wishlisted: s.isWishlisted(product.id),
+        compared: s.isCompared(product.id),
+        lowStockThreshold: s.lowStockThreshold,
+        currency: s.currentUser?.currency ?? 'USD',
+      ),
+    );
+    final wishlisted = cardData.wishlisted;
+    final compared = cardData.compared;
+    final lowStock = product.stock > 0 && product.stock <= cardData.lowStockThreshold;
 
     return TactilePressWrapper(
       onTap: onTap,

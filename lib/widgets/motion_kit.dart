@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
 
@@ -37,18 +38,18 @@ class MotionRoute {
   }
 }
 
-/// Smooth metallic shimmer placeholder.
+/// Smooth metallic shimmer placeholder (theme-aware & repaint-isolated).
 class ShimmerBox extends StatefulWidget {
   const ShimmerBox({
     super.key,
     this.borderRadius = 12,
-    this.baseColor = const Color(0xFFE5E7EB),
-    this.highlightColor = const Color(0xFFF9FAFB),
+    this.baseColor,
+    this.highlightColor,
   });
 
   final double borderRadius;
-  final Color baseColor;
-  final Color highlightColor;
+  final Color? baseColor;
+  final Color? highlightColor;
 
   @override
   State<ShimmerBox> createState() => _ShimmerBoxState();
@@ -63,7 +64,7 @@ class _ShimmerBoxState extends State<ShimmerBox>
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1300),
+      duration: const Duration(milliseconds: 1250),
     );
     if (MotionConfig.infiniteAnimations) {
       _ctrl.repeat();
@@ -80,25 +81,592 @@ class _ShimmerBoxState extends State<ShimmerBox>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _ctrl,
-      builder: (_, _) {
-        final slide = _ctrl.value * 2 - 0.5;
-        return Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(widget.borderRadius),
-            gradient: LinearGradient(
-              begin: Alignment(slide - 1, -0.3),
-              end: Alignment(slide + 1, 0.3),
-              colors: [
-                widget.baseColor,
-                widget.highlightColor,
-                widget.baseColor,
-              ],
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = context.storeTokens;
+    final base = widget.baseColor ??
+        (isDark ? tokens.surfaceSubtle : const Color(0xFFE6E9EE));
+    final highlight = widget.highlightColor ??
+        (isDark
+            ? Color.lerp(tokens.surfaceSubtle, Colors.white, 0.14)!
+            : const Color(0xFFF7F8FA));
+
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (_, _) {
+          final slide = _ctrl.value * 2 - 0.5;
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(widget.borderRadius),
+              gradient: LinearGradient(
+                begin: Alignment(slide - 1, -0.25),
+                end: Alignment(slide + 1, 0.25),
+                colors: [base, highlight, base],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Smooth crossfade + subtle scale handoff between a loading skeleton and content.
+class SkeletonHandoff extends StatelessWidget {
+  const SkeletonHandoff({
+    super.key,
+    required this.isLoading,
+    required this.skeleton,
+    required this.child,
+    this.duration = const Duration(milliseconds: 260),
+  });
+
+  final bool isLoading;
+  final Widget skeleton;
+  final Widget child;
+  final Duration duration;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: duration,
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      layoutBuilder: (currentChild, previousChildren) => Stack(
+        fit: StackFit.passthrough,
+        alignment: Alignment.center,
+        children: [
+          ...previousChildren,
+          ?currentChild,
+        ],
+      ),
+      transitionBuilder: (w, anim) => FadeTransition(
+        opacity: anim,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.985, end: 1.0).animate(anim),
+          child: w,
+        ),
+      ),
+      child: isLoading
+          ? KeyedSubtree(key: const ValueKey('skeleton'), child: skeleton)
+          : KeyedSubtree(key: const ValueKey('content'), child: child),
+    );
+  }
+}
+
+/// Theme-aware skeleton card matching ProductCard proportions for smooth loading.
+class ProductCardSkeleton extends StatelessWidget {
+  const ProductCardSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.storeTokens;
+    return RepaintBoundary(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: tokens.surfaceCard,
+          borderRadius: BorderRadius.circular(tokens.cardRadius),
+          border: Border.all(color: tokens.borderColor, width: 1),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: SizedBox.expand(
+                  child: ShimmerBox(
+                    borderRadius: math.max(8, tokens.cardRadius - 6),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              const SizedBox(
+                height: 12,
+                width: double.infinity,
+                child: ShimmerBox(borderRadius: 6),
+              ),
+              const SizedBox(height: 6),
+              const SizedBox(
+                height: 10,
+                width: 84,
+                child: ShimmerBox(borderRadius: 5),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: const [
+                  SizedBox(
+                    height: 16,
+                    width: 62,
+                    child: ShimmerBox(borderRadius: 6),
+                  ),
+                  SizedBox(
+                    height: 30,
+                    width: 30,
+                    child: ShimmerBox(borderRadius: 10),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Tactile toggle switch with elastic squash-and-stretch thumb physics.
+class SquashSwitch extends StatefulWidget {
+  const SquashSwitch({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  State<SquashSwitch> createState() => _SquashSwitchState();
+}
+
+class _SquashSwitchState extends State<SquashSwitch>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final AnimationController _pressCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 360),
+      value: widget.value ? 1.0 : 0.0,
+    );
+    _pressCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 140),
+      value: 0.0,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant SquashSwitch oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value) {
+      if (widget.value) {
+        _ctrl.forward();
+      } else {
+        _ctrl.reverse();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    _pressCtrl.dispose();
+    super.dispose();
+  }
+
+  void _handleToggle() {
+    final cb = widget.onChanged;
+    if (cb == null) return;
+    HapticFeedback.selectionClick();
+    cb(!widget.value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.storeTokens;
+    final enabled = widget.onChanged != null;
+    final activeTrack = tokens.buyActionColor;
+    final inactiveTrack = tokens.surfaceSubtle;
+    final offThumbColor = Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xFFE5E7EB)
+        : Colors.white;
+    final onThumbColor = tokens.buyActionForeground;
+
+    const trackW = 56.0;
+    const trackH = 32.0;
+    const pad = 3.0;
+    const baseThumb = trackH - pad * 2; // 26.0
+    const innerW = trackW - pad * 2; // 50.0
+
+    return RepaintBoundary(
+      child: Opacity(
+        opacity: enabled ? 1.0 : 0.45,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: enabled ? (_) => _pressCtrl.forward() : null,
+          onTapUp: enabled ? (_) => _pressCtrl.reverse() : null,
+          onTapCancel: enabled ? () => _pressCtrl.reverse() : null,
+          onTap: enabled ? _handleToggle : null,
+          child: Semantics(
+            toggled: widget.value,
+            enabled: enabled,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: AnimatedBuilder(
+                animation: Listenable.merge([_ctrl, _pressCtrl]),
+                builder: (_, _) {
+                  // Smooth S-curve slide progress (0 = off, 1 = on)
+                  final slideT = Curves.easeInOutCubic.transform(_ctrl.value);
+                  // Noticeable bell-shaped squash impulse peaking mid-slide + press boost
+                  final slidePulse = math.sin(_ctrl.value * math.pi);
+                  final pressT = Curves.easeOutCubic.transform(_pressCtrl.value);
+                  final stretch = (slidePulse * 0.56) + (pressT * 0.34);
+
+                  final thumbW =
+                      (baseThumb * (1 + stretch)).clamp(baseThumb, innerW - 6);
+                  final thumbH =
+                      (baseThumb * (1 - stretch * 0.28)).clamp(17.5, baseThumb);
+
+                  // Compute exact x so the pill expands smoothly from its leading edge
+                  final travel = innerW - thumbW;
+                  final x = travel * slideT;
+                  final y = (baseThumb - thumbH) / 2;
+
+                  final trackColor =
+                      Color.lerp(inactiveTrack, activeTrack, slideT)!;
+                  final borderColor = tokens.isBrutalist
+                      ? tokens.borderColor
+                      : Color.lerp(tokens.borderColor, activeTrack, slideT)!;
+                  final thumbColor =
+                      Color.lerp(offThumbColor, onThumbColor, slideT)!;
+
+                  return Container(
+                    width: trackW,
+                    height: trackH,
+                    padding: const EdgeInsets.all(pad),
+                    decoration: BoxDecoration(
+                      color: trackColor,
+                      borderRadius: BorderRadius.circular(trackH / 2),
+                      border: Border.all(
+                        color: borderColor,
+                        width: tokens.isBrutalist ? 2 : 1,
+                      ),
+                    ),
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Transform.translate(
+                          offset: Offset(x, y),
+                          child: Container(
+                            width: thumbW,
+                            height: thumbH,
+                            decoration: BoxDecoration(
+                              color: thumbColor,
+                              borderRadius: BorderRadius.circular(thumbH / 2),
+                              border: tokens.isBrutalist
+                                  ? Border.all(
+                                      color: tokens.borderColor,
+                                      width: 1.5,
+                                    )
+                                  : null,
+                              boxShadow: tokens.isBrutalist
+                                  ? null
+                                  : [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(
+                                          alpha: 0.20,
+                                        ),
+                                        blurRadius: 6,
+                                        offset: const Offset(0, 2),
+                                      ),
+                                    ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
             ),
           ),
-        );
-      },
+        ),
+      ),
+    );
+  }
+}
+
+/// Drop-in ListTile wrapper using [SquashSwitch] for consistent settings rows.
+class SquashSwitchListTile extends StatelessWidget {
+  const SquashSwitchListTile({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    required this.title,
+    this.subtitle,
+    this.secondary,
+    this.contentPadding,
+    this.dense = false,
+  });
+
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+  final Widget title;
+  final Widget? subtitle;
+  final Widget? secondary;
+  final EdgeInsetsGeometry? contentPadding;
+  final bool dense;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onChanged != null;
+    return ListTile(
+      dense: dense,
+      enabled: enabled,
+      contentPadding: contentPadding,
+      leading: secondary,
+      title: title,
+      subtitle: subtitle,
+      trailing: SquashSwitch(value: value, onChanged: onChanged),
+      onTap: enabled
+          ? () {
+              HapticFeedback.selectionClick();
+              onChanged!(!value);
+            }
+          : null,
+    );
+  }
+}
+
+/// Descriptor for a tab item in [SlidingPillNavBar].
+class NavPillItem {
+  const NavPillItem({
+    required this.icon,
+    required this.activeIcon,
+    required this.label,
+    this.badgeCount = 0,
+  });
+
+  final IconData icon;
+  final IconData activeIcon;
+  final String label;
+  final int badgeCount;
+}
+
+/// High-FPS gliding pill bottom navigation bar.
+/// Uses equal-width slots + a single GPU-translated pill inside its own
+/// [RepaintBoundary] so tapping never shifts sibling layout or re-blurs glass.
+class SlidingPillNavBar extends StatefulWidget {
+  const SlidingPillNavBar({
+    super.key,
+    required this.items,
+    required this.selectedIndex,
+    required this.onTap,
+    this.iconSize = 21,
+    this.labelFontSize = 10.5,
+  });
+
+  final List<NavPillItem> items;
+  final int selectedIndex;
+  final ValueChanged<int> onTap;
+  final double iconSize;
+  final double labelFontSize;
+
+  @override
+  State<SlidingPillNavBar> createState() => _SlidingPillNavBarState();
+}
+
+class _SlidingPillNavBarState extends State<SlidingPillNavBar>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _glideCtrl;
+  double _fromIndex = 0;
+  double _toIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _fromIndex = widget.selectedIndex.toDouble();
+    _toIndex = _fromIndex;
+    _glideCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 340),
+      value: 1.0,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant SlidingPillNavBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedIndex != widget.selectedIndex) {
+      final t = Curves.easeInOutCubic.transform(_glideCtrl.value);
+      _fromIndex = _fromIndex + (_toIndex - _fromIndex) * t;
+      _toIndex = widget.selectedIndex.toDouble();
+      final distance = (_toIndex - _fromIndex).abs();
+      // Scale glide duration smoothly with distance so jumping 1 or 4 tabs always feels fluid
+      final ms = (280 + distance * 65).round().clamp(340, 520);
+      _glideCtrl.duration = Duration(milliseconds: ms);
+      _glideCtrl.forward(from: 0.0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _glideCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.storeTokens;
+    final count = widget.items.length;
+
+    return RepaintBoundary(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final slotW = constraints.maxWidth / count;
+          const barHeight = 52.0;
+          const vPad = 2.0;
+          final basePillW = slotW - 4;
+          const pillH = barHeight - vPad * 2;
+
+          final pillBase = DecoratedBox(
+            decoration: BoxDecoration(
+              color: tokens.buyActionColor,
+              borderRadius: BorderRadius.circular(18),
+              border: tokens.isBrutalist
+                  ? Border.all(color: tokens.borderColor, width: 1.5)
+                  : null,
+            ),
+            child: const SizedBox.expand(),
+          );
+
+          return SizedBox(
+            height: barHeight,
+            child: Stack(
+              children: [
+                // Pure GPU Transform-composited gliding pill with smooth mid-flight stretch & squash
+                AnimatedBuilder(
+                  animation: _glideCtrl,
+                  child: pillBase,
+                  builder: (_, child) {
+                    final eased = Curves.easeInOutCubic.transform(_glideCtrl.value);
+                    final current = _fromIndex + (_toIndex - _fromIndex) * eased;
+                    final pulse = math.sin(_glideCtrl.value * math.pi);
+                    final distance = (_toIndex - _fromIndex).abs().clamp(0.0, 4.0);
+                    final stretchX =
+                        1.0 + pulse * (0.14 + 0.04 * distance).clamp(0.0, 0.28);
+                    final squashY = 1.0 - pulse * 0.12;
+
+                    final x = current * slotW + 2.0;
+                    return Transform.translate(
+                      offset: Offset(x, vPad),
+                      child: SizedBox(
+                        width: basePillW,
+                        height: pillH,
+                        child: Transform.scale(
+                          scaleX: stretchX,
+                          scaleY: squashY,
+                          child: child,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                // Fixed-slot tab buttons (zero layout shift on tap!)
+                Row(
+                  children: List.generate(count, (i) {
+                    final item = widget.items[i];
+                    final selected = i == widget.selectedIndex;
+                    final fg =
+                        selected ? tokens.buyActionForeground : tokens.textMuted;
+
+                    return Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          if (!selected) {
+                            HapticFeedback.selectionClick();
+                          }
+                          widget.onTap(i);
+                        },
+                        child: Center(
+                          child: AnimatedScale(
+                            scale: selected ? 1.04 : 0.96,
+                            duration: const Duration(milliseconds: 200),
+                            curve: Curves.easeOutCubic,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _BadgeDotWrapper(
+                                  count: item.badgeCount,
+                                  child: Icon(
+                                    selected ? item.activeIcon : item.icon,
+                                    size: widget.iconSize,
+                                    color: fg,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  item.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: widget.labelFontSize,
+                                    fontWeight: selected
+                                        ? FontWeight.w800
+                                        : FontWeight.w600,
+                                    color: fg,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _BadgeDotWrapper extends StatelessWidget {
+  const _BadgeDotWrapper({required this.count, required this.child});
+
+  final int count;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (count <= 0) return child;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        child,
+        Positioned(
+          top: -4,
+          right: -7,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+            constraints: const BoxConstraints(minWidth: 15, minHeight: 15),
+            decoration: const BoxDecoration(
+              color: Color(0xFFEF4444),
+              shape: BoxShape.circle,
+            ),
+            child: Center(
+              child: Text(
+                count > 9 ? '9+' : '$count',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 8.5,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

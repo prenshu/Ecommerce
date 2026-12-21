@@ -774,7 +774,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                             ],
                           ),
                         ),
-                        Switch(
+                        SquashSwitch(
                           value: hasRestockAlert,
                           onChanged: (_) => state.toggleRestockAlert(product.id),
                         ),

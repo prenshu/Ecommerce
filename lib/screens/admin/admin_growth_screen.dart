@@ -8,6 +8,7 @@ import '../../services/app_state.dart';
 import '../../services/validators.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common_widgets.dart';
+import '../../widgets/motion_kit.dart';
 
 class AdminGrowthScreen extends StatefulWidget {
   const AdminGrowthScreen({super.key});
@@ -167,15 +168,22 @@ class _PromosTab extends StatelessWidget {
                       ChoiceChip(
                         label: const Text('Percentage (%)'),
                         selected: type == PromoDiscountType.percent,
-                        onSelected: (_) => setModalState(
-                          () => type = PromoDiscountType.percent,
-                        ),
+                        onSelected: (_) {
+                          setModalState(() => type = PromoDiscountType.percent);
+                          if (valueCtrl.text.trim().isNotEmpty) {
+                            formKey.currentState?.validate();
+                          }
+                        },
                       ),
                       ChoiceChip(
                         label: const Text('Fixed Amount (\$)'),
                         selected: type == PromoDiscountType.fixed,
-                        onSelected: (_) =>
-                            setModalState(() => type = PromoDiscountType.fixed),
+                        onSelected: (_) {
+                          setModalState(() => type = PromoDiscountType.fixed);
+                          if (valueCtrl.text.trim().isNotEmpty) {
+                            formKey.currentState?.validate();
+                          }
+                        },
                       ),
                     ],
                   ),
@@ -185,16 +193,31 @@ class _PromosTab extends StatelessWidget {
                       Expanded(
                         child: TextFormField(
                           controller: valueCtrl,
-                          keyboardType: TextInputType.number,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
                           decoration: InputDecoration(
                             labelText: type == PromoDiscountType.percent
                                 ? 'Discount (%)'
                                 : 'Discount (\$)',
+                            helperText: type == PromoDiscountType.percent
+                                ? 'Max 100%'
+                                : null,
                           ),
-                          validator: (v) => Validators.positivePrice(
-                            v,
-                            label: 'Discount',
-                          ),
+                          validator: (v) {
+                            final base = Validators.positivePrice(
+                              v,
+                              label: 'Discount',
+                            );
+                            if (base != null) return base;
+                            if (type == PromoDiscountType.percent) {
+                              final parsed = double.tryParse(v!.trim()) ?? 0;
+                              if (parsed > 100) {
+                                return 'Max 100% allowed';
+                              }
+                            }
+                            return null;
+                          },
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -223,13 +246,13 @@ class _PromosTab extends StatelessWidget {
                     validator: (v) =>
                         Validators.positivePrice(v, label: 'Duration'),
                   ),
-                  SwitchListTile(
+                  SquashSwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Show in Shopper Home Flash Banner'),
                     value: isFlash,
                     onChanged: (v) => setModalState(() => isFlash = v),
                   ),
-                  SwitchListTile(
+                  SquashSwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Active Now'),
                     value: isActive,
@@ -349,7 +372,7 @@ class _PromosTab extends StatelessWidget {
                             style: const TextStyle(fontWeight: FontWeight.w800),
                           ),
                         ),
-                        Switch(
+                        SquashSwitch(
                           value: p.isActive,
                           onChanged: (v) => state.togglePromoActive(p.id, v),
                         ),
@@ -511,7 +534,7 @@ class _BannersTab extends StatelessWidget {
                       onChanged: (v) => setModalState(() => targetProdId = v),
                     ),
                   ],
-                  SwitchListTile(
+                  SquashSwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Visible on Shopper Home'),
                     value: isActive,

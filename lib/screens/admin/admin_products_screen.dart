@@ -9,6 +9,7 @@ import '../../services/app_state.dart';
 import '../../services/validators.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common_widgets.dart';
+import '../../widgets/motion_kit.dart';
 
 class AdminProductsScreen extends StatefulWidget {
   const AdminProductsScreen({super.key});
@@ -446,7 +447,7 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                       return null;
                     },
                   ),
-                  SwitchListTile(
+                  SquashSwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Feature in Storefront Hero Carousel'),
                     value: isFeatured,

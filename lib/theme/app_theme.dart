@@ -272,6 +272,9 @@ class StoreThemeTokens extends ThemeExtension<StoreThemeTokens> {
 }
 
 class AppTheme {
+  static final Map<(StoreThemeStyle, bool, GlassLevel), ThemeData> _themeCache =
+      {};
+
   static StoreThemeTokens tokensFor(
     StoreThemeStyle style,
     bool isDark, {
@@ -480,6 +483,10 @@ class AppTheme {
     bool isDark, {
     GlassLevel glassLevel = GlassLevel.liquid,
   }) {
+    final key = (style, isDark, glassLevel);
+    final cached = _themeCache[key];
+    if (cached != null) return cached;
+
     final t = tokensFor(style, isDark, glassLevel: glassLevel);
     final brightness = isDark ? Brightness.dark : Brightness.light;
     final baseTextTheme = ThemeData(brightness: brightness).textTheme;
@@ -522,7 +529,7 @@ class AppTheme {
       onSurface: t.textPrimary,
     );
 
-    return ThemeData(
+    final built = ThemeData(
       useMaterial3: true,
       brightness: brightness,
       fontFamily: fontFamily,
@@ -639,6 +646,8 @@ class AppTheme {
       ),
       extensions: [t],
     );
+    _themeCache[key] = built;
+    return built;
   }
 }
 

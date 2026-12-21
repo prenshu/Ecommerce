@@ -20,22 +20,39 @@ class EcommerceApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
       create: (_) => AppState(),
-      child: Consumer<AppState>(
-        builder: (_, state, _) {
+      child: Selector<AppState, ({
+        String storeName,
+        StoreThemeStyle themeStyle,
+        bool isDarkMode,
+        GlassLevel glassLevel,
+        bool isBootstrapping,
+        bool isLoggedIn,
+        bool isAdmin,
+      })>(
+        selector: (_, s) => (
+          storeName: s.storeName,
+          themeStyle: s.themeStyle,
+          isDarkMode: s.isDarkMode,
+          glassLevel: s.glassLevel,
+          isBootstrapping: s.isBootstrapping,
+          isLoggedIn: s.isLoggedIn,
+          isAdmin: s.isAdmin,
+        ),
+        builder: (_, view, _) {
           return MaterialApp(
-            title: state.storeName,
+            title: view.storeName,
             debugShowCheckedModeBanner: false,
             theme: AppTheme.buildTheme(
-              state.themeStyle,
+              view.themeStyle,
               false,
-              glassLevel: state.glassLevel,
+              glassLevel: view.glassLevel,
             ),
             darkTheme: AppTheme.buildTheme(
-              state.themeStyle,
+              view.themeStyle,
               true,
-              glassLevel: state.glassLevel,
+              glassLevel: view.glassLevel,
             ),
-            themeMode: state.isDarkMode ? ThemeMode.dark : ThemeMode.light,
+            themeMode: view.isDarkMode ? ThemeMode.dark : ThemeMode.light,
             themeAnimationDuration: const Duration(milliseconds: 380),
             themeAnimationCurve: Curves.easeInOutCubic,
             home: AnimatedSwitcher(
@@ -49,11 +66,11 @@ class EcommerceApp extends StatelessWidget {
                   child: child,
                 ),
               ),
-              child: state.isBootstrapping
+              child: view.isBootstrapping
                   ? const _SplashScreen(key: ValueKey('splash'))
-                  : !state.isLoggedIn
+                  : !view.isLoggedIn
                       ? const AuthScreen(key: ValueKey('auth'))
-                      : state.isAdmin
+                      : view.isAdmin
                           ? const AdminShell(key: ValueKey('admin'))
                           : const UserShell(key: ValueKey('user')),
             ),
