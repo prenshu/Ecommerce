@@ -5,6 +5,7 @@ import '../../services/app_state.dart';
 import '../../services/validators.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common_widgets.dart';
+import '../../widgets/motion_kit.dart';
 
 class SupportScreen extends StatefulWidget {
   const SupportScreen({super.key});
@@ -81,9 +82,14 @@ class _SupportScreenState extends State<SupportScreen>
           ],
         ),
       ),
-      body: TabBarView(
-        controller: _tabs,
+      body: Stack(
         children: [
+          const Positioned.fill(
+            child: FloatingAmbientBackdrop(subtle: true),
+          ),
+          TabBarView(
+            controller: _tabs,
+            children: [
           // Tab 1: AI Chatbot + Live Chat escalation
           Column(
             children: [
@@ -420,6 +426,8 @@ class _SupportScreenState extends State<SupportScreen>
             ],
           ),
         ],
+      ),
+      ],
       ),
     );
   }

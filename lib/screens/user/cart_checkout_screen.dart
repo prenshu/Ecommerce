@@ -252,44 +252,51 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
           },
         ),
       ),
-      body: state.cart.isEmpty
-          ? Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.shopping_bag_outlined,
-                    size: 64,
-                    color: tokens.textMuted,
+      body: Stack(
+        children: [
+          const Positioned.fill(
+            child: FloatingAmbientBackdrop(subtle: true),
+          ),
+          state.cart.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.shopping_bag_outlined,
+                        size: 64,
+                        color: tokens.textMuted,
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Your shopping bag is empty',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Explore our multi-theme catalog to add items.',
+                        style: TextStyle(color: tokens.textMuted),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Your shopping bag is empty',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Explore our multi-theme catalog to add items.',
-                    style: TextStyle(color: tokens.textMuted),
-                  ),
-                ],
-              ),
-            )
-          : AnimatedSwitcher(
-              duration: const Duration(milliseconds: 280),
-              child: _inCheckout
-                  ? _buildCheckoutFlow(context, state, tokens, total)
-                  : _buildCartView(
-                      context,
-                      state,
-                      tokens,
-                      subtotal,
-                      discount,
-                      shipping,
-                      tax,
-                      total,
-                    ),
-            ),
+                )
+              : AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 280),
+                  child: _inCheckout
+                      ? _buildCheckoutFlow(context, state, tokens, total)
+                      : _buildCartView(
+                          context,
+                          state,
+                          tokens,
+                          subtotal,
+                          discount,
+                          shipping,
+                          tax,
+                          total,
+                        ),
+                ),
+        ],
+      ),
     );
   }
 

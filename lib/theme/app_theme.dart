@@ -8,6 +8,67 @@ enum StoreThemeStyle {
   freshOrganicBotanical,
 }
 
+enum GlassLevel {
+  off,
+  subtle,
+  liquid,
+  ultra,
+}
+
+extension GlassLevelX on GlassLevel {
+  String get label {
+    switch (this) {
+      case GlassLevel.off:
+        return 'Off';
+      case GlassLevel.subtle:
+        return 'Subtle';
+      case GlassLevel.liquid:
+        return 'Liquid';
+      case GlassLevel.ultra:
+        return 'Ultra';
+    }
+  }
+
+  String get subtitle {
+    switch (this) {
+      case GlassLevel.off:
+        return 'Solid clean surfaces (max battery saving)';
+      case GlassLevel.subtle:
+        return 'Delicate airy frost & soft sheen';
+      case GlassLevel.liquid:
+        return 'Apple Liquid Glass • crisp blur & specular rim';
+      case GlassLevel.ultra:
+        return 'Deep vivid glassmorphism & strong refraction';
+    }
+  }
+
+  double get strength {
+    switch (this) {
+      case GlassLevel.off:
+        return 0.0;
+      case GlassLevel.subtle:
+        return 0.45;
+      case GlassLevel.liquid:
+        return 0.80;
+      case GlassLevel.ultra:
+        return 1.0;
+    }
+  }
+
+  double get blurSigma {
+    switch (this) {
+      case GlassLevel.off:
+        return 0.0;
+      case GlassLevel.subtle:
+        return 12.0;
+      case GlassLevel.liquid:
+        return 22.0;
+      case GlassLevel.ultra:
+        return 30.0;
+    }
+  }
+}
+
 extension StoreThemeStyleX on StoreThemeStyle {
   String get label {
     switch (this) {
@@ -84,7 +145,9 @@ class StoreThemeTokens extends ThemeExtension<StoreThemeTokens> {
     required this.buttonRadius,
     required this.glassColor,
     required this.glassBorderColor,
+    required this.glassHighlight,
     required this.productImageStage,
+    this.glassLevel = GlassLevel.liquid,
   });
 
   final StoreThemeStyle style;
@@ -104,9 +167,14 @@ class StoreThemeTokens extends ThemeExtension<StoreThemeTokens> {
   final double buttonRadius;
   final Color glassColor;
   final Color glassBorderColor;
+  final Color glassHighlight;
   final Color productImageStage;
+  final GlassLevel glassLevel;
 
   bool get isBrutalist => style == StoreThemeStyle.neoBrutalistPop;
+  bool get glassEnabled => glassLevel != GlassLevel.off;
+  double get glassStrength => glassLevel.strength;
+  double get glassBlurSigma => glassLevel.blurSigma;
 
   @override
   StoreThemeTokens copyWith({
@@ -127,7 +195,9 @@ class StoreThemeTokens extends ThemeExtension<StoreThemeTokens> {
     double? buttonRadius,
     Color? glassColor,
     Color? glassBorderColor,
+    Color? glassHighlight,
     Color? productImageStage,
+    GlassLevel? glassLevel,
   }) {
     return StoreThemeTokens(
       style: style ?? this.style,
@@ -147,7 +217,9 @@ class StoreThemeTokens extends ThemeExtension<StoreThemeTokens> {
       buttonRadius: buttonRadius ?? this.buttonRadius,
       glassColor: glassColor ?? this.glassColor,
       glassBorderColor: glassBorderColor ?? this.glassBorderColor,
+      glassHighlight: glassHighlight ?? this.glassHighlight,
       productImageStage: productImageStage ?? this.productImageStage,
+      glassLevel: glassLevel ?? this.glassLevel,
     );
   }
 
@@ -188,201 +260,227 @@ class StoreThemeTokens extends ThemeExtension<StoreThemeTokens> {
         other.glassBorderColor,
         t,
       )!,
+      glassHighlight: Color.lerp(glassHighlight, other.glassHighlight, t)!,
       productImageStage: Color.lerp(
         productImageStage,
         other.productImageStage,
         t,
       )!,
+      glassLevel: t < 0.5 ? glassLevel : other.glassLevel,
     );
   }
 }
 
 class AppTheme {
-  static StoreThemeTokens tokensFor(StoreThemeStyle style, bool isDark) {
+  static StoreThemeTokens tokensFor(
+    StoreThemeStyle style,
+    bool isDark, {
+    GlassLevel glassLevel = GlassLevel.liquid,
+  }) {
     // Universal Rule: keep product photo stage neutral so product colors look accurate.
     const neutralStage = Color(0xFFF6F7F9);
 
     switch (style) {
       case StoreThemeStyle.midnightNeon:
         if (isDark) {
-          return const StoreThemeTokens(
+          return StoreThemeTokens(
             style: StoreThemeStyle.midnightNeon,
-            background: Color(0xFF121212),
-            surfaceCard: Color(0xFF1E1E1E),
-            surfaceSubtle: Color(0xFF282828),
-            buyActionColor: Color(0xFFC6FF00),
-            buyActionForeground: Color(0xFF121212),
-            secondaryAccent: Color(0xFF00E5FF),
-            textPrimary: Color(0xFFF5F5F5),
-            textMuted: Color(0xFF9E9E9E),
-            ratingBadgeColor: Color(0xFFF59E0B),
-            borderColor: Color(0xFF2F2F2F),
+            background: const Color(0xFF0E1014),
+            surfaceCard: const Color(0xFF1A1D24),
+            surfaceSubtle: const Color(0xFF252A33),
+            buyActionColor: const Color(0xFFC6FF00),
+            buyActionForeground: const Color(0xFF121212),
+            secondaryAccent: const Color(0xFF00E5FF),
+            textPrimary: const Color(0xFFF5F5F5),
+            textMuted: const Color(0xFFA0A8B5),
+            ratingBadgeColor: const Color(0xFFF59E0B),
+            borderColor: const Color(0xFF2F3540),
             borderWidth: 1,
             hardShadowOffset: Offset.zero,
-            cardRadius: 18,
-            buttonRadius: 14,
-            glassColor: Color(0xB31E1E1E),
-            glassBorderColor: Color(0x3300E5FF),
+            cardRadius: 20,
+            buttonRadius: 15,
+            glassColor: const Color(0x731C212A),
+            glassBorderColor: const Color(0x52FFFFFF),
+            glassHighlight: const Color(0x4000E5FF),
             productImageStage: neutralStage,
+            glassLevel: glassLevel,
           );
         }
-        return const StoreThemeTokens(
+        return StoreThemeTokens(
           style: StoreThemeStyle.midnightNeon,
-          background: Color(0xFFF4F6FA),
-          surfaceCard: Color(0xFFFFFFFF),
-          surfaceSubtle: Color(0xFFE9EEF5),
-          buyActionColor: Color(0xFF00B8D4),
-          buyActionForeground: Color(0xFF0B1117),
-          secondaryAccent: Color(0xFF65A30D),
-          textPrimary: Color(0xFF111827),
-          textMuted: Color(0xFF6B7280),
-          ratingBadgeColor: Color(0xFFF59E0B),
-          borderColor: Color(0xFFE2E8F0),
+          background: const Color(0xFFEEF3FA),
+          surfaceCard: const Color(0xFFFFFFFF),
+          surfaceSubtle: const Color(0xFFE3ECF6),
+          buyActionColor: const Color(0xFF00B8D4),
+          buyActionForeground: const Color(0xFF0B1117),
+          secondaryAccent: const Color(0xFF65A30D),
+          textPrimary: const Color(0xFF111827),
+          textMuted: const Color(0xFF5C6675),
+          ratingBadgeColor: const Color(0xFFF59E0B),
+          borderColor: const Color(0xFFD5E0EC),
           borderWidth: 1,
           hardShadowOffset: Offset.zero,
-          cardRadius: 18,
-          buttonRadius: 14,
-          glassColor: Color(0xCCFFFFFF),
-          glassBorderColor: Color(0x4D00B8D4),
+          cardRadius: 20,
+          buttonRadius: 15,
+          glassColor: const Color(0x99FFFFFF),
+          glassBorderColor: const Color(0xCCFFFFFF),
+          glassHighlight: const Color(0x3800B8D4),
           productImageStage: neutralStage,
+          glassLevel: glassLevel,
         );
 
       case StoreThemeStyle.softMinimalistClay:
         if (isDark) {
-          return const StoreThemeTokens(
+          return StoreThemeTokens(
             style: StoreThemeStyle.softMinimalistClay,
-            background: Color(0xFF171513),
-            surfaceCard: Color(0xFF221F1C),
-            surfaceSubtle: Color(0xFF2C2824),
-            buyActionColor: Color(0xFFD96B43),
-            buyActionForeground: Color(0xFFFFFFFF),
-            secondaryAccent: Color(0xFFE7E5E4),
-            textPrimary: Color(0xFFF5F3EF),
-            textMuted: Color(0xFFA8A29E),
-            ratingBadgeColor: Color(0xFFF59E0B),
-            borderColor: Color(0xFF35302B),
+            background: const Color(0xFF151311),
+            surfaceCard: const Color(0xFF221E1B),
+            surfaceSubtle: const Color(0xFF2D2723),
+            buyActionColor: const Color(0xFFD96B43),
+            buyActionForeground: const Color(0xFFFFFFFF),
+            secondaryAccent: const Color(0xFFE7C7B2),
+            textPrimary: const Color(0xFFF5F3EF),
+            textMuted: const Color(0xFFACA59E),
+            ratingBadgeColor: const Color(0xFFF59E0B),
+            borderColor: const Color(0xFF38322C),
             borderWidth: 1,
             hardShadowOffset: Offset.zero,
-            cardRadius: 16,
-            buttonRadius: 14,
-            glassColor: Color(0xB8221F1C),
-            glassBorderColor: Color(0x26FFFFFF),
+            cardRadius: 20,
+            buttonRadius: 15,
+            glassColor: const Color(0x7526211D),
+            glassBorderColor: const Color(0x42FFFFFF),
+            glassHighlight: const Color(0x36FFD4BD),
             productImageStage: neutralStage,
+            glassLevel: glassLevel,
           );
         }
-        return const StoreThemeTokens(
+        return StoreThemeTokens(
           style: StoreThemeStyle.softMinimalistClay,
-          background: Color(0xFFFAF9F6),
-          surfaceCard: Color(0xFFFFFFFF),
-          surfaceSubtle: Color(0xFFF2EFE9),
-          buyActionColor: Color(0xFFD96B43),
-          buyActionForeground: Color(0xFFFFFFFF),
-          secondaryAccent: Color(0xFF18181B),
-          textPrimary: Color(0xFF1F2937),
-          textMuted: Color(0xFF6B7280),
-          ratingBadgeColor: Color(0xFFF59E0B),
-          borderColor: Color(0xFFE7E2DA),
+          background: const Color(0xFFF5F2EC),
+          surfaceCard: const Color(0xFFFFFFFF),
+          surfaceSubtle: const Color(0xFFEDE8DF),
+          buyActionColor: const Color(0xFFD96B43),
+          buyActionForeground: const Color(0xFFFFFFFF),
+          secondaryAccent: const Color(0xFF18181B),
+          textPrimary: const Color(0xFF1F2937),
+          textMuted: const Color(0xFF636B78),
+          ratingBadgeColor: const Color(0xFFF59E0B),
+          borderColor: const Color(0xFFE2DBD0),
           borderWidth: 1,
           hardShadowOffset: Offset.zero,
-          cardRadius: 16,
-          buttonRadius: 14,
-          glassColor: Color(0xCCFFFFFF),
-          glassBorderColor: Color(0x55FFFFFF),
+          cardRadius: 20,
+          buttonRadius: 15,
+          glassColor: const Color(0x9CFFFFFF),
+          glassBorderColor: const Color(0xDEFFFFFF),
+          glassHighlight: const Color(0x42FFE9DC),
           productImageStage: neutralStage,
+          glassLevel: glassLevel,
         );
 
       case StoreThemeStyle.neoBrutalistPop:
         if (isDark) {
-          return const StoreThemeTokens(
+          return StoreThemeTokens(
             style: StoreThemeStyle.neoBrutalistPop,
-            background: Color(0xFF161324),
-            surfaceCard: Color(0xFF211C35),
-            surfaceSubtle: Color(0xFF2E274A),
-            buyActionColor: Color(0xFFFF4D4D),
-            buyActionForeground: Color(0xFFFFFFFF),
-            secondaryAccent: Color(0xFFC084FC),
-            textPrimary: Color(0xFFFFFDF7),
-            textMuted: Color(0xFFC4B5FD),
-            ratingBadgeColor: Color(0xFFFACC15),
-            borderColor: Color(0xFFFFFDF7),
+            background: const Color(0xFF141122),
+            surfaceCard: const Color(0xFF211C35),
+            surfaceSubtle: const Color(0xFF2E274A),
+            buyActionColor: const Color(0xFFFF4D4D),
+            buyActionForeground: const Color(0xFFFFFFFF),
+            secondaryAccent: const Color(0xFFC084FC),
+            textPrimary: const Color(0xFFFFFDF7),
+            textMuted: const Color(0xFFC4B5FD),
+            ratingBadgeColor: const Color(0xFFFACC15),
+            borderColor: const Color(0xFFFFFDF7),
             borderWidth: 2,
-            hardShadowOffset: Offset(4, 4),
-            cardRadius: 10,
-            buttonRadius: 10,
-            glassColor: Color(0xD9211C35),
-            glassBorderColor: Color(0xFFFFFDF7),
+            hardShadowOffset: const Offset(4, 4),
+            cardRadius: 14,
+            buttonRadius: 12,
+            glassColor: const Color(0x9E211C35),
+            glassBorderColor: const Color(0xE6FFFDF7),
+            glassHighlight: const Color(0x3BC084FC),
             productImageStage: neutralStage,
+            glassLevel: glassLevel,
           );
         }
-        return const StoreThemeTokens(
+        return StoreThemeTokens(
           style: StoreThemeStyle.neoBrutalistPop,
-          background: Color(0xFFFFFDF7),
-          surfaceCard: Color(0xFFFFFFFF),
-          surfaceSubtle: Color(0xFFF3E8FF),
-          buyActionColor: Color(0xFF2563EB),
-          buyActionForeground: Color(0xFFFFFFFF),
-          secondaryAccent: Color(0xFFFF4D4D),
-          textPrimary: Color(0xFF000000),
-          textMuted: Color(0xFF374151),
-          ratingBadgeColor: Color(0xFFFACC15),
-          borderColor: Color(0xFF000000),
+          background: const Color(0xFFFAF6EE),
+          surfaceCard: const Color(0xFFFFFFFF),
+          surfaceSubtle: const Color(0xFFF3E8FF),
+          buyActionColor: const Color(0xFF2563EB),
+          buyActionForeground: const Color(0xFFFFFFFF),
+          secondaryAccent: const Color(0xFFFF4D4D),
+          textPrimary: const Color(0xFF000000),
+          textMuted: const Color(0xFF374151),
+          ratingBadgeColor: const Color(0xFFFACC15),
+          borderColor: const Color(0xFF000000),
           borderWidth: 2,
-          hardShadowOffset: Offset(4, 4),
-          cardRadius: 10,
-          buttonRadius: 10,
-          glassColor: Color(0xE6F3E8FF),
-          glassBorderColor: Color(0xFF000000),
+          hardShadowOffset: const Offset(4, 4),
+          cardRadius: 14,
+          buttonRadius: 12,
+          glassColor: const Color(0xA8FFFFFF),
+          glassBorderColor: const Color(0xFF000000),
+          glassHighlight: const Color(0x3360A5FA),
           productImageStage: neutralStage,
+          glassLevel: glassLevel,
         );
 
       case StoreThemeStyle.freshOrganicBotanical:
         if (isDark) {
-          return const StoreThemeTokens(
+          return StoreThemeTokens(
             style: StoreThemeStyle.freshOrganicBotanical,
-            background: Color(0xFF0E1B14),
-            surfaceCard: Color(0xFF16281E),
-            surfaceSubtle: Color(0xFF1E3629),
-            buyActionColor: Color(0xFF10B981),
-            buyActionForeground: Color(0xFF062317),
-            secondaryAccent: Color(0xFF34D399),
-            textPrimary: Color(0xFFECFDF5),
-            textMuted: Color(0xFF9CA3AF),
-            ratingBadgeColor: Color(0xFFF59E0B),
-            borderColor: Color(0xFF244032),
+            background: const Color(0xFF0B1812),
+            surfaceCard: const Color(0xFF16281E),
+            surfaceSubtle: const Color(0xFF1E3629),
+            buyActionColor: const Color(0xFF10B981),
+            buyActionForeground: const Color(0xFF062317),
+            secondaryAccent: const Color(0xFF34D399),
+            textPrimary: const Color(0xFFECFDF5),
+            textMuted: const Color(0xFF9CA8A2),
+            ratingBadgeColor: const Color(0xFFF59E0B),
+            borderColor: const Color(0xFF244032),
             borderWidth: 1,
             hardShadowOffset: Offset.zero,
-            cardRadius: 16,
-            buttonRadius: 14,
-            glassColor: Color(0xBD16281E),
-            glassBorderColor: Color(0x3310B981),
+            cardRadius: 20,
+            buttonRadius: 15,
+            glassColor: const Color(0x73152A1F),
+            glassBorderColor: const Color(0x47FFFFFF),
+            glassHighlight: const Color(0x3634D399),
             productImageStage: neutralStage,
+            glassLevel: glassLevel,
           );
         }
-        return const StoreThemeTokens(
+        return StoreThemeTokens(
           style: StoreThemeStyle.freshOrganicBotanical,
-          background: Color(0xFFF2F8F5),
-          surfaceCard: Color(0xFFFFFFFF),
-          surfaceSubtle: Color(0xFFE4F1EA),
-          buyActionColor: Color(0xFF14532D),
-          buyActionForeground: Color(0xFFFFFFFF),
-          secondaryAccent: Color(0xFF10B981),
-          textPrimary: Color(0xFF111827),
-          textMuted: Color(0xFF6B7280),
-          ratingBadgeColor: Color(0xFFF59E0B),
-          borderColor: Color(0xFFD5E7DD),
+          background: const Color(0xFFEAF3EE),
+          surfaceCard: const Color(0xFFFFFFFF),
+          surfaceSubtle: const Color(0xFFDCEBE3),
+          buyActionColor: const Color(0xFF14532D),
+          buyActionForeground: const Color(0xFFFFFFFF),
+          secondaryAccent: const Color(0xFF10B981),
+          textPrimary: const Color(0xFF111827),
+          textMuted: const Color(0xFF5D6A64),
+          ratingBadgeColor: const Color(0xFFF59E0B),
+          borderColor: const Color(0xFFCEE0D6),
           borderWidth: 1,
           hardShadowOffset: Offset.zero,
-          cardRadius: 16,
-          buttonRadius: 14,
-          glassColor: Color(0xD6FFFFFF),
-          glassBorderColor: Color(0x5510B981),
+          cardRadius: 20,
+          buttonRadius: 15,
+          glassColor: const Color(0x9CFFFFFF),
+          glassBorderColor: const Color(0xDEFFFFFF),
+          glassHighlight: const Color(0x3D6EE7B7),
           productImageStage: neutralStage,
+          glassLevel: glassLevel,
         );
     }
   }
 
-  static ThemeData buildTheme(StoreThemeStyle style, bool isDark) {
-    final t = tokensFor(style, isDark);
+  static ThemeData buildTheme(
+    StoreThemeStyle style,
+    bool isDark, {
+    GlassLevel glassLevel = GlassLevel.liquid,
+  }) {
+    final t = tokensFor(style, isDark, glassLevel: glassLevel);
     final brightness = isDark ? Brightness.dark : Brightness.light;
     final baseTextTheme = ThemeData(brightness: brightness).textTheme;
 
@@ -491,14 +589,52 @@ class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: t.isBrutalist ? t.borderColor : t.surfaceCard,
+        backgroundColor: t.isBrutalist
+            ? t.borderColor
+            : (t.glassEnabled
+                ? t.surfaceCard.withValues(alpha: isDark ? 0.86 : 0.90)
+                : t.surfaceCard),
         contentTextStyle: TextStyle(
           color: t.isBrutalist ? t.surfaceCard : t.textPrimary,
           fontWeight: FontWeight.w600,
         ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(t.buttonRadius),
-          side: BorderSide(color: t.borderColor, width: t.borderWidth),
+          side: BorderSide(color: t.glassEnabled ? t.glassBorderColor : t.borderColor, width: t.borderWidth),
+        ),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: t.glassEnabled
+            ? t.surfaceCard.withValues(
+                alpha: isDark
+                    ? (0.92 - t.glassStrength * 0.14)
+                    : (0.94 - t.glassStrength * 0.10),
+              )
+            : t.surfaceCard,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+          side: BorderSide(
+            color: t.glassEnabled ? t.glassBorderColor : t.borderColor,
+            width: t.isBrutalist ? 2 : 1,
+          ),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: t.glassEnabled
+            ? t.surfaceCard.withValues(
+                alpha: isDark
+                    ? (0.94 - t.glassStrength * 0.12)
+                    : (0.96 - t.glassStrength * 0.08),
+              )
+            : t.surfaceCard,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(t.cardRadius + 4),
+          side: BorderSide(
+            color: t.glassEnabled ? t.glassBorderColor : t.borderColor,
+            width: t.isBrutalist ? 2 : 1.1,
+          ),
         ),
       ),
       extensions: [t],

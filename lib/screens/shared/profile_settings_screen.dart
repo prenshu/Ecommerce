@@ -834,6 +834,50 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                 ),
                 const Divider(),
                 const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Icon(Icons.blur_on_rounded, size: 20),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Text(
+                        'Glass Effect (Liquid Glass)',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      state.glassLevel.label,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: tokens.buyActionColor,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  state.glassLevel.subtitle,
+                  style: TextStyle(fontSize: 11.5, color: tokens.textMuted),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: GlassLevel.values
+                      .map(
+                        (level) => ChoiceChip(
+                          label: Text(level.label),
+                          selected: state.glassLevel == level,
+                          onSelected: (_) => state.setGlassLevel(level),
+                        ),
+                      )
+                      .toList(),
+                ),
+                const Divider(height: 24),
+                const SizedBox(height: 2),
                 const Text(
                   'Active Store Theme',
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),

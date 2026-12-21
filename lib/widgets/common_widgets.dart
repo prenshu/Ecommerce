@@ -112,43 +112,137 @@ class GlassContainer extends StatelessWidget {
     required this.child,
     this.padding = const EdgeInsets.all(16),
     this.borderRadius,
-    this.blur = 8,
-    this.enableBlur = false,
+    this.blur,
+    this.enableBlur = true,
     this.color,
   });
 
   final Widget child;
   final EdgeInsetsGeometry padding;
   final double? borderRadius;
-  final double blur;
+  final double? blur;
   final bool enableBlur;
   final Color? color;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.storeTokens;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final radius = borderRadius ?? tokens.cardRadius;
-    final surface = Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        color: color ??
-            (enableBlur
-                ? tokens.glassColor
-                : tokens.surfaceCard.withValues(alpha: 0.94)),
-        borderRadius: BorderRadius.circular(radius),
-        border: Border.all(
-          color: tokens.glassBorderColor,
-          width: tokens.isBrutalist ? 2 : 1.1,
+    final useGlass = tokens.glassEnabled;
+    final strength = tokens.glassStrength;
+    final effectiveBlur =
+        (enableBlur && useGlass) ? (blur ?? tokens.glassBlurSigma) : 0.0;
+
+    final baseAlpha = color != null
+        ? null
+        : isDark
+            ? (0.78 - strength * 0.34).clamp(0.36, 0.90)
+            : (0.86 - strength * 0.30).clamp(0.48, 0.94);
+
+    final bodyGradient = color != null
+        ? null
+        : LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: useGlass
+                ? (isDark
+                    ? [
+                        Colors.white.withValues(alpha: 0.14 * strength),
+                        tokens.glassColor.withValues(alpha: baseAlpha!),
+                        tokens.glassHighlight.withValues(
+                          alpha: 0.12 * strength,
+                        ),
+                      ]
+                    : [
+                        Colors.white.withValues(
+                          alpha: (baseAlpha! + 0.16).clamp(0.0, 0.92),
+                        ),
+                        tokens.glassColor.withValues(alpha: baseAlpha),
+                        Color.lerp(
+                          Colors.white,
+                          tokens.glassHighlight,
+                          0.28,
+                        )!.withValues(alpha: (baseAlpha - 0.06).clamp(0.0, 0.9)),
+                      ])
+                : [tokens.surfaceCard, tokens.surfaceCard],
+          );
+
+    final specularTopColor = isDark
+        ? Colors.white.withValues(alpha: 0.42 * strength)
+        : Colors.white.withValues(alpha: (0.92 * strength).clamp(0.0, 0.95));
+    final specularMidColor = tokens.glassBorderColor.withValues(
+      alpha: isDark ? 0.22 * strength : 0.45 * strength,
+    );
+    final specularBottomColor = tokens.glassHighlight.withValues(
+      alpha: 0.30 * strength,
+    );
+
+    final innerContent = Stack(
+      children: [
+        if (useGlass && !tokens.isBrutalist)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 28,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.white.withValues(
+                        alpha: (isDark ? 0.14 : 0.42) * strength,
+                      ),
+                      Colors.white.withValues(alpha: 0.0),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        Padding(
+          padding: padding,
+          child: Material(
+            type: MaterialType.transparency,
+            child: child,
+          ),
         ),
-      ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: child,
+      ],
+    );
+
+    final decorated = CustomPaint(
+      foregroundPainter: (useGlass && !tokens.isBrutalist)
+          ? _LiquidGlassRimPainter(
+              radius: radius,
+              strokeWidth: 1.25,
+              topColor: specularTopColor,
+              midColor: specularMidColor,
+              bottomColor: specularBottomColor,
+            )
+          : null,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: color ?? (useGlass ? null : tokens.surfaceCard),
+          gradient: bodyGradient,
+          borderRadius: BorderRadius.circular(radius),
+          border: (useGlass && !tokens.isBrutalist)
+              ? null
+              : Border.all(
+                  color: useGlass
+                      ? tokens.glassBorderColor
+                      : tokens.borderColor,
+                  width: tokens.isBrutalist ? 2 : 1,
+                ),
+        ),
+        child: innerContent,
       ),
     );
 
     return RepaintBoundary(
-      child: Container(
+      child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(radius),
           boxShadow: tokens.isBrutalist
@@ -161,24 +255,93 @@ class GlassContainer extends StatelessWidget {
                 ]
               : [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.06),
-                    blurRadius: 14,
-                    offset: const Offset(0, 6),
+                    color: Colors.black.withValues(
+                      alpha: isDark ? 0.34 : 0.08,
+                    ),
+                    blurRadius: useGlass ? 22 : 12,
+                    spreadRadius: useGlass ? -2 : 0,
+                    offset: const Offset(0, 10),
                   ),
+                  if (useGlass)
+                    BoxShadow(
+                      color: tokens.glassHighlight.withValues(
+                        alpha: (isDark ? 0.14 : 0.12) * strength,
+                      ),
+                      blurRadius: 16,
+                      spreadRadius: -4,
+                      offset: const Offset(0, 2),
+                    ),
                 ],
         ),
-        child: enableBlur
-            ? ClipRRect(
-                borderRadius: BorderRadius.circular(radius),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-                  child: surface,
-                ),
-              )
-            : surface,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(radius),
+          child: effectiveBlur > 0
+              ? BackdropFilter(
+                  filter: ImageFilter.blur(
+                    sigmaX: effectiveBlur,
+                    sigmaY: effectiveBlur,
+                  ),
+                  child: decorated,
+                )
+              : decorated,
+        ),
       ),
     );
   }
+}
+
+class _LiquidGlassRimPainter extends CustomPainter {
+  const _LiquidGlassRimPainter({
+    required this.radius,
+    required this.strokeWidth,
+    required this.topColor,
+    required this.midColor,
+    required this.bottomColor,
+  });
+
+  final double radius;
+  final double strokeWidth;
+  final Color topColor;
+  final Color midColor;
+  final Color bottomColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final inset = strokeWidth / 2;
+    final rect = Rect.fromLTWH(
+      inset,
+      inset,
+      size.width - strokeWidth,
+      size.height - strokeWidth,
+    );
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        stops: const [0.0, 0.45, 0.78, 1.0],
+        colors: [
+          topColor,
+          midColor,
+          midColor.withValues(alpha: midColor.a * 0.35),
+          bottomColor,
+        ],
+      ).createShader(rect);
+
+    canvas.drawRRect(rrect, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _LiquidGlassRimPainter oldDelegate) =>
+      oldDelegate.radius != radius ||
+      oldDelegate.strokeWidth != strokeWidth ||
+      oldDelegate.topColor != topColor ||
+      oldDelegate.midColor != midColor ||
+      oldDelegate.bottomColor != bottomColor;
 }
 
 class ThemeSurfaceCard extends StatelessWidget {
@@ -200,17 +363,59 @@ class ThemeSurfaceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.storeTokens;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final radius = borderRadius ?? tokens.cardRadius;
+    final useGlass = tokens.glassEnabled;
+    final strength = tokens.glassStrength;
 
-    final card = Container(
+    final fillAlpha = isDark
+        ? (0.90 - strength * 0.28).clamp(0.56, 0.96)
+        : (0.94 - strength * 0.20).clamp(0.68, 0.98);
+
+    final useSpecular = useGlass && !tokens.isBrutalist && color == null;
+
+    final inner = Container(
       padding: padding,
       decoration: BoxDecoration(
-        color: color ?? tokens.surfaceCard,
+        color: color ?? (useGlass ? null : tokens.surfaceCard),
+        gradient: (color == null && useGlass)
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: isDark
+                    ? [
+                        Color.lerp(
+                          tokens.surfaceCard,
+                          Colors.white,
+                          0.09 * strength,
+                        )!.withValues(alpha: fillAlpha),
+                        tokens.surfaceCard.withValues(alpha: fillAlpha),
+                        Color.lerp(
+                          tokens.surfaceCard,
+                          tokens.glassHighlight,
+                          0.08 * strength,
+                        )!.withValues(alpha: fillAlpha),
+                      ]
+                    : [
+                        Colors.white.withValues(
+                          alpha: (fillAlpha + 0.08).clamp(0.0, 0.96),
+                        ),
+                        tokens.surfaceCard.withValues(alpha: fillAlpha),
+                        Color.lerp(
+                          tokens.surfaceCard,
+                          tokens.glassHighlight,
+                          0.10 * strength,
+                        )!.withValues(alpha: fillAlpha),
+                      ],
+              )
+            : null,
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(
-          color: tokens.borderColor,
-          width: tokens.borderWidth,
-        ),
+        border: useSpecular
+            ? null
+            : Border.all(
+                color: tokens.borderColor,
+                width: tokens.borderWidth,
+              ),
         boxShadow: tokens.isBrutalist
             ? [
                 BoxShadow(
@@ -221,9 +426,12 @@ class ThemeSurfaceCard extends StatelessWidget {
               ]
             : [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.04),
-                  blurRadius: 10,
-                  offset: const Offset(0, 3),
+                  color: Colors.black.withValues(
+                    alpha: isDark ? 0.24 : 0.055,
+                  ),
+                  blurRadius: useGlass ? 18 : 10,
+                  spreadRadius: useGlass ? -2 : 0,
+                  offset: const Offset(0, 6),
                 ),
               ],
       ),
@@ -232,6 +440,27 @@ class ThemeSurfaceCard extends StatelessWidget {
         child: child,
       ),
     );
+
+    final card = useSpecular
+        ? CustomPaint(
+            foregroundPainter: _LiquidGlassRimPainter(
+              radius: radius,
+              strokeWidth: 1.1,
+              topColor: isDark
+                  ? Colors.white.withValues(alpha: 0.30 * strength)
+                  : Colors.white.withValues(
+                      alpha: (0.95 * strength).clamp(0.0, 0.95),
+                    ),
+              midColor: tokens.borderColor.withValues(
+                alpha: isDark ? 0.45 : 0.55,
+              ),
+              bottomColor: tokens.glassHighlight.withValues(
+                alpha: 0.22 * strength,
+              ),
+            ),
+            child: inner,
+          )
+        : inner;
 
     if (onTap == null) return card;
     return Material(

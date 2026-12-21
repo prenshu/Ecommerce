@@ -148,6 +148,9 @@ class _UserShellState extends State<UserShell> {
     return Scaffold(
       body: Stack(
         children: [
+          const Positioned.fill(
+            child: FloatingAmbientBackdrop(subtle: true),
+          ),
           _SmoothTabStack(
             index: _tabIndex,
             children: pages,
@@ -181,13 +184,24 @@ class _UserShellState extends State<UserShell> {
             Positioned(
               right: 16,
               bottom: 92,
-              child: FloatingActionButton.small(
-                heroTag: 'support-fab',
-                tooltip: '24/7 AI & Live Support',
-                backgroundColor: tokens.surfaceCard,
-                foregroundColor: tokens.textPrimary,
-                onPressed: _openSupport,
-                child: const Icon(Icons.support_agent_rounded),
+              child: Semantics(
+                button: true,
+                label: '24/7 AI & Live Support',
+                child: Tooltip(
+                  message: '24/7 AI & Live Support',
+                  child: GestureDetector(
+                    onTap: _openSupport,
+                    child: GlassContainer(
+                      padding: const EdgeInsets.all(11),
+                      borderRadius: 18,
+                      child: Icon(
+                        Icons.support_agent_rounded,
+                        size: 21,
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
 

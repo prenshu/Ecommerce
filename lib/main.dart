@@ -25,8 +25,16 @@ class EcommerceApp extends StatelessWidget {
           return MaterialApp(
             title: state.storeName,
             debugShowCheckedModeBanner: false,
-            theme: AppTheme.buildTheme(state.themeStyle, false),
-            darkTheme: AppTheme.buildTheme(state.themeStyle, true),
+            theme: AppTheme.buildTheme(
+              state.themeStyle,
+              false,
+              glassLevel: state.glassLevel,
+            ),
+            darkTheme: AppTheme.buildTheme(
+              state.themeStyle,
+              true,
+              glassLevel: state.glassLevel,
+            ),
             themeMode: state.isDarkMode ? ThemeMode.dark : ThemeMode.light,
             themeAnimationDuration: const Duration(milliseconds: 380),
             themeAnimationCurve: Curves.easeInOutCubic,

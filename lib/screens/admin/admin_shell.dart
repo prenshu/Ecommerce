@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
 import '../../widgets/common_widgets.dart';
+import '../../widgets/motion_kit.dart';
 import '../shared/profile_settings_screen.dart';
 import 'admin_dashboard_screen.dart';
 import 'admin_growth_screen.dart';
@@ -50,6 +51,9 @@ class _AdminShellState extends State<AdminShell> {
     return Scaffold(
       body: Stack(
         children: [
+          const Positioned.fill(
+            child: FloatingAmbientBackdrop(subtle: true),
+          ),
           IndexedStack(index: _tabIndex, children: pages),
           const Positioned(
             top: 0,

@@ -386,6 +386,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       ),
       body: Stack(
         children: [
+          const Positioned.fill(
+            child: FloatingAmbientBackdrop(subtle: true),
+          ),
           SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
             child: Column(

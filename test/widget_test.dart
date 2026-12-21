@@ -646,4 +646,64 @@ void main() {
       expect(find.text('Manage Full Catalog'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'GlassLevel switches intensity, preserves neutral product stage, and toggles BackdropFilter',
+    (tester) async {
+      final state = AppState(enableFirebase: false);
+      expect(state.glassLevel, GlassLevel.liquid);
+
+      for (final style in StoreThemeStyle.values) {
+        for (final isDark in [false, true]) {
+          for (final level in GlassLevel.values) {
+            final tokens = AppTheme.tokensFor(style, isDark, glassLevel: level);
+            expect(tokens.productImageStage, const Color(0xFFF6F7F9));
+            expect(tokens.glassLevel, level);
+          }
+        }
+      }
+
+      await state.setGlassLevel(GlassLevel.ultra);
+      expect(state.glassLevel, GlassLevel.ultra);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.buildTheme(
+            StoreThemeStyle.softMinimalistClay,
+            false,
+            glassLevel: GlassLevel.ultra,
+          ),
+          home: const Scaffold(
+            body: Stack(
+              children: [
+                FloatingAmbientBackdrop(subtle: true),
+                Center(child: GlassContainer(child: Text('Liquid Glass'))),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(find.byType(BackdropFilter), findsOneWidget);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.buildTheme(
+            StoreThemeStyle.softMinimalistClay,
+            false,
+            glassLevel: GlassLevel.off,
+          ),
+          home: const Scaffold(
+            body: Stack(
+              children: [
+                FloatingAmbientBackdrop(subtle: true),
+                Center(child: GlassContainer(child: Text('Solid'))),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(BackdropFilter), findsNothing);
+    },
+  );
 }

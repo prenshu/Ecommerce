@@ -45,6 +45,7 @@ class AppState extends ChangeNotifier {
   // Theme & Store settings
   StoreThemeStyle _themeStyle = StoreThemeStyle.softMinimalistClay;
   bool _isDarkMode = false;
+  GlassLevel _glassLevel = GlassLevel.liquid;
   String _storeName = 'SnapMart';
   double _taxRate = 0.08;
   double _freeShippingThreshold = 75.0;
@@ -123,6 +124,7 @@ function doPost(e) {
   bool get firebaseReady => _firebaseReady;
   StoreThemeStyle get themeStyle => _themeStyle;
   bool get isDarkMode => _isDarkMode;
+  GlassLevel get glassLevel => _glassLevel;
   String get storeName => _storeName;
   double get taxRate => _taxRate;
   double get freeShippingThreshold => _freeShippingThreshold;
@@ -387,6 +389,12 @@ function doPost(e) {
       _themeStyle = StoreThemeStyle.values[themeIndex];
     }
     _isDarkMode = _prefs?.getBool('is_dark_mode') ?? false;
+    final glassIndex = _prefs?.getInt('glass_level');
+    if (glassIndex != null &&
+        glassIndex >= 0 &&
+        glassIndex < GlassLevel.values.length) {
+      _glassLevel = GlassLevel.values[glassIndex];
+    }
     final savedStore = _prefs?.getString('store_name');
     if (savedStore == null || savedStore.trim().isEmpty || savedStore == 'AuraMart') {
       _storeName = 'SnapMart';
@@ -694,6 +702,13 @@ function doPost(e) {
   Future<void> toggleDarkMode([bool? value]) async {
     _isDarkMode = value ?? !_isDarkMode;
     await _prefs?.setBool('is_dark_mode', _isDarkMode);
+    notifyListeners();
+  }
+
+  Future<void> setGlassLevel(GlassLevel level) async {
+    if (_glassLevel == level) return;
+    _glassLevel = level;
+    await _prefs?.setInt('glass_level', level.index);
     notifyListeners();
   }
 

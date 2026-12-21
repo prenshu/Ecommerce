@@ -289,9 +289,12 @@ class _BeaconPainter extends CustomPainter {
       oldDelegate.progress != progress || oldDelegate.color != color;
 }
 
-/// Drifting ambient background gradient orbs.
+/// Drifting ambient background gradient orbs that give frosted Liquid Glass
+/// panels living color to refract.
 class FloatingAmbientBackdrop extends StatefulWidget {
-  const FloatingAmbientBackdrop({super.key});
+  const FloatingAmbientBackdrop({super.key, this.subtle = false});
+
+  final bool subtle;
 
   @override
   State<FloatingAmbientBackdrop> createState() =>
@@ -307,7 +310,7 @@ class _FloatingAmbientBackdropState extends State<FloatingAmbientBackdrop>
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 10),
+      duration: const Duration(seconds: 12),
     );
     if (MotionConfig.infiniteAnimations) {
       _ctrl.repeat(reverse: true);
@@ -323,33 +326,76 @@ class _FloatingAmbientBackdropState extends State<FloatingAmbientBackdrop>
   @override
   Widget build(BuildContext context) {
     final tokens = context.storeTokens;
+    if (!tokens.glassEnabled) {
+      return const SizedBox.shrink();
+    }
+
+    final scale = (widget.subtle ? 0.72 : 1.0) *
+        (0.45 + tokens.glassStrength * 0.65);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final darkBoost = isDark ? 1.15 : 1.0;
+
     final topOrb = RepaintBoundary(
       child: _RadialOrb(
-        size: 270,
-        color: tokens.buyActionColor.withValues(alpha: 0.22),
+        size: widget.subtle ? 320 : 280,
+        color: tokens.buyActionColor.withValues(
+          alpha: (0.20 * scale * darkBoost).clamp(0.0, 0.34),
+        ),
+      ),
+    );
+    final midOrb = RepaintBoundary(
+      child: _RadialOrb(
+        size: widget.subtle ? 300 : 250,
+        color: tokens.glassHighlight.withValues(
+          alpha: (0.28 * scale * darkBoost).clamp(0.0, 0.40),
+        ),
       ),
     );
     final bottomOrb = RepaintBoundary(
       child: _RadialOrb(
-        size: 300,
-        color: tokens.secondaryAccent.withValues(alpha: 0.20),
+        size: widget.subtle ? 340 : 310,
+        color: tokens.secondaryAccent.withValues(
+          alpha: (0.18 * scale * darkBoost).clamp(0.0, 0.30),
+        ),
       ),
     );
 
     return IgnorePointer(
       child: Stack(
+        fit: StackFit.expand,
         children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  tokens.background,
+                  Color.lerp(
+                    tokens.background,
+                    tokens.buyActionColor,
+                    (isDark ? 0.06 : 0.035) * scale,
+                  )!,
+                  Color.lerp(
+                    tokens.background,
+                    tokens.secondaryAccent,
+                    (isDark ? 0.05 : 0.03) * scale,
+                  )!,
+                ],
+              ),
+            ),
+          ),
           Positioned(
-            top: -85,
-            left: -55,
+            top: -95,
+            left: -70,
             child: AnimatedBuilder(
               animation: _ctrl,
               builder: (_, child) {
                 final t = _ctrl.value;
                 return Transform.translate(
                   offset: Offset(
-                    math.sin(t * math.pi * 2) * 26,
-                    math.cos(t * math.pi * 2) * 20,
+                    math.sin(t * math.pi * 2) * 28,
+                    math.cos(t * math.pi * 2) * 22,
                   ),
                   child: child,
                 );
@@ -358,16 +404,35 @@ class _FloatingAmbientBackdropState extends State<FloatingAmbientBackdrop>
             ),
           ),
           Positioned(
-            bottom: -95,
-            right: -55,
+            top: widget.subtle ? 260 : 180,
+            right: -95,
             child: AnimatedBuilder(
               animation: _ctrl,
               builder: (_, child) {
                 final t = _ctrl.value;
                 return Transform.translate(
                   offset: Offset(
-                    -math.sin(t * math.pi * 2) * 26,
-                    -math.cos(t * math.pi * 2) * 20,
+                    math.cos(t * math.pi * 2) * 20,
+                    math.sin(t * math.pi * 2) * 24,
+                  ),
+                  child: child,
+                );
+              },
+              child: midOrb,
+            ),
+          ),
+          Positioned(
+            bottom: -100,
+            left: widget.subtle ? -40 : null,
+            right: widget.subtle ? null : -55,
+            child: AnimatedBuilder(
+              animation: _ctrl,
+              builder: (_, child) {
+                final t = _ctrl.value;
+                return Transform.translate(
+                  offset: Offset(
+                    -math.sin(t * math.pi * 2) * 24,
+                    -math.cos(t * math.pi * 2) * 18,
                   ),
                   child: child,
                 );
