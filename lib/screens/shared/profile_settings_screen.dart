@@ -578,6 +578,80 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
     );
   }
 
+  void _openCsvExport(BuildContext context, AppState state) {
+    String selectedType = 'Orders';
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final csv = selectedType == 'Orders'
+              ? state.generateOrdersCsv()
+              : state.generateInventoryCsv();
+          return AlertDialog(
+            title: const Text('Export Store Report (CSV)'),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    children: ['Orders', 'Inventory']
+                        .map(
+                          (t) => ChoiceChip(
+                            label: Text('$t CSV'),
+                            selected: selectedType == t,
+                            onSelected: (_) =>
+                                setModalState(() => selectedType = t),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    height: 180,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: context.storeTokens.surfaceSubtle,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: SingleChildScrollView(
+                      child: SelectableText(
+                        csv,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontFamily: 'monospace',
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Close'),
+              ),
+              ElevatedButton.icon(
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: csv));
+                  Navigator.pop(ctx);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('$selectedType CSV copied!')),
+                  );
+                },
+                icon: const Icon(Icons.copy_rounded, size: 17),
+                label: const Text('Copy CSV'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
@@ -891,6 +965,17 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                     ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => _editEmailOtpModal(state),
+                  ),
+                  const Divider(height: 12),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.download_rounded),
+                    title: const Text('Export Store Report (CSV)'),
+                    subtitle: const Text(
+                      'Copy Orders or Inventory report as CSV',
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => _openCsvExport(context, state),
                   ),
                 ],
               ),
