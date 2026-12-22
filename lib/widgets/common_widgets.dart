@@ -819,13 +819,11 @@ class ProductCard extends StatelessWidget {
       bool wishlisted,
       bool compared,
       int lowStockThreshold,
-      String currency,
     })>(
       (s) => (
         wishlisted: s.isWishlisted(product.id),
         compared: s.isCompared(product.id),
         lowStockThreshold: s.lowStockThreshold,
-        currency: s.currentUser?.currency ?? 'USD',
       ),
     );
     final wishlisted = cardData.wishlisted;

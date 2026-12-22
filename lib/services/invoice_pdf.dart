@@ -21,22 +21,21 @@ String _pdfSafe(String s) {
       .replaceAll(RegExp(r'[^\x20-\x7E]'), '');
 }
 
+final NumberFormat _pdfInrFormat = NumberFormat.currency(
+  locale: 'en_IN',
+  symbol: 'Rs. ',
+  decimalDigits: 2,
+);
+
 String _formatPdfAmount(double usdAmount, String currency) {
-  switch (currency.toUpperCase()) {
-    case 'INR':
-      return 'Rs. ${(usdAmount * 84.0).toStringAsFixed(2)}';
-    case 'EUR':
-      return 'EUR ${(usdAmount * 0.92).toStringAsFixed(2)}';
-    default:
-      return '\$${usdAmount.toStringAsFixed(2)}';
-  }
+  return _pdfInrFormat.format(usdAmount * 84.0);
 }
 
 /// Generates a properly formatted, itemized SnapMart PDF invoice/receipt.
 Future<Uint8List> buildOrderInvoicePdf(
   OrderModel order, {
   String storeName = 'SnapMart',
-  String currency = 'USD',
+  String currency = 'INR',
 }) async {
   final doc = pw.Document(
     title: '$storeName Receipt ${order.id}',
@@ -228,7 +227,7 @@ Future<Uint8List> buildOrderInvoicePdf(
                     ],
                     pw.SizedBox(height: 2),
                     pw.Text(
-                      'Currency: ${currency.toUpperCase()}',
+                      'Currency: INR',
                       style: pw.TextStyle(fontSize: 9, color: mutedCol),
                     ),
                   ],

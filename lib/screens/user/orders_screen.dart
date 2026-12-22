@@ -630,7 +630,7 @@ class _OrderTrackingCardState extends State<_OrderTrackingCard> {
                 onPressed: () async {
                   final messenger = ScaffoldMessenger.of(context);
                   final navigator = Navigator.of(context);
-                  final currency = state.currentUser?.currency ?? 'USD';
+                  const currency = 'INR';
                   final storeName = state.storeName;
                   final filename = 'SnapMart_Receipt_${order.id}.pdf';
                   try {

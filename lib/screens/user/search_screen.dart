@@ -436,7 +436,7 @@ class _SearchScreenState extends State<SearchScreen> {
               ),
               const SizedBox(height: 14),
               Text(
-                'Price Range: \$${_priceRange.start.round()} – \$${_priceRange.end.round()}',
+                'Price Range: ${state.formatPrice(_priceRange.start)} – ${state.formatPrice(_priceRange.end)}',
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
               RangeSlider(
@@ -582,11 +582,10 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   Widget build(BuildContext context) {
     final state = context.read<AppState>();
-    context.select<AppState, ({int productsLen, int recentLen, String currency})>(
+    context.select<AppState, ({int productsLen, int recentLen})>(
       (s) => (
         productsLen: s.products.length,
         recentLen: s.recentSearches.length,
-        currency: s.currentUser?.currency ?? 'USD',
       ),
     );
     final tokens = context.storeTokens;

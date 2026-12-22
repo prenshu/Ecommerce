@@ -7,6 +7,7 @@ import 'package:ecommerce/models/models.dart';
 import 'package:ecommerce/screens/admin/admin_dashboard_screen.dart';
 import 'package:ecommerce/screens/admin/admin_growth_screen.dart';
 import 'package:ecommerce/screens/auth/auth_screen.dart';
+import 'package:ecommerce/screens/shared/profile_settings_screen.dart';
 import 'package:ecommerce/screens/user/home_screen.dart';
 import 'package:ecommerce/services/app_state.dart';
 import 'package:ecommerce/services/catalog_50.dart';
@@ -126,7 +127,7 @@ void main() {
 
     expect(find.text('Store Overview'), findsOneWidget);
     expect(find.text('7-Day Revenue Trend'), findsOneWidget);
-    expect(find.text('\$0.00'), findsWidgets);
+    expect(find.text('₹0'), findsWidgets);
     expect(find.text('0 (0 active)'), findsOneWidget);
     expect(find.text('0 items • 0 stock'), findsOneWidget);
     expect(find.text('0 pending'), findsOneWidget);
@@ -704,6 +705,43 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(BackdropFilter), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'App formats prices only in INR with Indian commas and hides currency picker',
+    (tester) async {
+      final state = AppState(enableFirebase: false);
+      expect(state.formatPrice(0), '₹0');
+      expect(state.formatPrice(100), '₹8,400');
+      expect(state.formatPrice(1785.7024), '₹1,49,999');
+
+      // Even if a legacy user profile has USD stored, formatPrice stays INR
+      await state.updateUserProfile(
+        const AppUser(
+          uid: 'u-in',
+          name: 'Aarav',
+          email: 'aarav@example.com',
+          role: AppRole.user,
+          currency: 'USD',
+        ),
+      );
+      expect(state.formatPrice(10), '₹840');
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: state,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(StoreThemeStyle.softMinimalistClay, false),
+            home: const Scaffold(body: ProfileSettingsScreen()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Display Currency'), findsNothing);
+      expect(find.text('EUR (€)'), findsNothing);
+      expect(find.text('USD (\$)'), findsNothing);
     },
   );
 }

@@ -314,7 +314,8 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                             decimal: true,
                           ),
                           decoration: const InputDecoration(
-                            labelText: 'Price (USD)',
+                            labelText: 'Price (USD base)',
+                            helperText: 'Displayed in ₹ (×84)',
                           ),
                           validator: (v) =>
                               Validators.positivePrice(v, label: 'Price'),

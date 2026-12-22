@@ -7,6 +7,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
@@ -118,7 +119,13 @@ function doPost(e) {
   bool _liveAgentJoined = false;
   final List<String> _compareIds = [];
 
-  static const double rewardPointValueUsd = 0.05; // 100 pts = $5.00
+  static const double rewardPointValueUsd = 0.05; // 100 pts = $5.00 (₹420)
+  static const double inrRate = 84.0;
+  static final NumberFormat _inrFormat = NumberFormat.currency(
+    locale: 'en_IN',
+    symbol: '₹',
+    decimalDigits: 0,
+  );
 
   // Getters
   bool get isBootstrapping => _isBootstrapping;
@@ -334,17 +341,8 @@ function doPost(e) {
   }
 
   String formatPrice(double usdAmount) {
-    final currency = _currentUser?.currency ?? 'USD';
-    switch (currency) {
-      case 'INR':
-        final inr = usdAmount * 84.0;
-        return '₹${inr.toStringAsFixed(0)}';
-      case 'EUR':
-        final eur = usdAmount * 0.92;
-        return '€${eur.toStringAsFixed(2)}';
-      default:
-        return '\$${usdAmount.toStringAsFixed(2)}';
-    }
+    final inr = (usdAmount * inrRate).round();
+    return _inrFormat.format(inr);
   }
 
   Future<void> _init() async {

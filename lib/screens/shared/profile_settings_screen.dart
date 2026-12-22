@@ -378,7 +378,8 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                 controller: shipCtrl,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
-                  labelText: 'Free Shipping Threshold (\$)',
+                  labelText: 'Free Shipping Threshold (USD base)',
+                  helperText: 'Auto-converted to ₹ using ×84',
                 ),
                 validator: (v) =>
                     Validators.positivePrice(v, label: 'Threshold'),
@@ -791,7 +792,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Worth ${state.formatPrice(user.rewardPoints * AppState.rewardPointValueUsd)} • Earn 1 pt per \$1 on delivered orders',
+                          'Worth ${state.formatPrice(user.rewardPoints * AppState.rewardPointValueUsd)} • Earn 1 pt per ₹84 on delivered orders',
                           style: TextStyle(
                             fontSize: 12,
                             color: tokens.textMuted,
@@ -920,36 +921,12 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
           ),
           const SizedBox(height: 16),
 
-          // Working Preferences & Currency Settings
-          const _SectionTitle('Working Preferences & Currency'),
+          // Notifications & Preferences
+          const _SectionTitle('Notifications & Preferences'),
           ThemeSurfaceCard(
             padding: const EdgeInsets.all(14),
             child: Column(
               children: [
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.currency_exchange_rounded),
-                  title: const Text(
-                    'Display Currency',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: const Text('Converts all store prices live'),
-                  trailing: DropdownButton<String>(
-                    value: user.currency,
-                    underline: const SizedBox.shrink(),
-                    items: const [
-                      DropdownMenuItem(value: 'USD', child: Text('USD (\$)')),
-                      DropdownMenuItem(value: 'INR', child: Text('INR (₹)')),
-                      DropdownMenuItem(value: 'EUR', child: Text('EUR (€)')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) {
-                        state.updateUserProfile(user.copyWith(currency: v));
-                      }
-                    },
-                  ),
-                ),
-                const Divider(),
                 SquashSwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   secondary: const Icon(Icons.notifications_active_outlined),
