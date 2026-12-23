@@ -71,7 +71,9 @@ class _HomeScreenState extends State<HomeScreen> {
         customBanners.isNotEmpty ? customBanners.length : featured.length;
     final flashPromo = state.activeFlashPromo;
 
-    return CustomScrollView(
+    return SafeArea(
+      bottom: false,
+      child: CustomScrollView(
       physics: const BouncingScrollPhysics(),
       slivers: [
         // Top Header
@@ -578,6 +580,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
       ],
+      ),
     );
   }
 }
