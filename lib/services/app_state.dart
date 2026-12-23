@@ -25,6 +25,12 @@ class AppState extends ChangeNotifier {
   /// in Cloud Firestore has not been created yet.
   static const String defaultAdminInviteCode = 'SNAP-ADMIN-2026';
 
+  /// Public web storefront domain used for shareable product links & App Links.
+  static const String webStoreBaseUrl = 'https://ecommerce69-5a7ad.web.app';
+
+  String productShareUrl(String productId) =>
+      '$webStoreBaseUrl/product/${Uri.encodeComponent(productId)}';
+
   final bool enableFirebase;
   final _uuid = const Uuid();
   SharedPreferences? _prefs;
@@ -86,6 +92,9 @@ class AppState extends ChangeNotifier {
   final List<PushNotificationItem> _notifications = [];
   PushNotificationItem? _activePushBanner;
   Timer? _bannerTimer;
+  AddedToCartPopupData? _activeCartPopup;
+  Timer? _cartPopupTimer;
+  String? _pendingDeepLinkProductId;
   final Map<String, Timer> _liveTrackingTimers = {};
 
   static const String defaultEmailOtpWebhookUrl =
@@ -181,6 +190,28 @@ function doPost(e) {
   List<PushNotificationItem> get notifications =>
       List.unmodifiable(_notifications);
   PushNotificationItem? get activePushBanner => _activePushBanner;
+  AddedToCartPopupData? get activeCartPopup => _activeCartPopup;
+  String? get pendingDeepLinkProductId => _pendingDeepLinkProductId;
+
+  void setPendingDeepLinkProduct(String productId) {
+    final trimmed = productId.trim();
+    if (trimmed.isEmpty) return;
+    _pendingDeepLinkProductId = trimmed;
+    notifyListeners();
+  }
+
+  String? consumePendingDeepLinkProduct() {
+    final id = _pendingDeepLinkProductId;
+    _pendingDeepLinkProductId = null;
+    return id;
+  }
+
+  void dismissCartPopup() {
+    _cartPopupTimer?.cancel();
+    if (_activeCartPopup == null) return;
+    _activeCartPopup = null;
+    notifyListeners();
+  }
   List<SupportMessage> get supportMessages {
     if (_remoteSupportChats.isEmpty) {
       return List.unmodifiable(_supportMessages);
@@ -441,14 +472,24 @@ function doPost(e) {
       _recentSearches = recent;
     }
 
-    final wishlistRaw = _prefs?.getStringList('wishlist_ids');
+    // Cart and wishlist are scoped per signed-in user UID so items never
+    // leak across accounts. Do not load global legacy keys on bootstrap.
+  }
+
+  String _cartKeyFor(String uid) => 'cart_items_$uid';
+  String _wishlistKeyFor(String uid) => 'wishlist_ids_$uid';
+
+  void _loadUserLocalCollections(String uid) {
+    _wishlistIds.clear();
+    _cart = [];
+    _compareIds.clear();
+
+    final wishlistRaw = _prefs?.getStringList(_wishlistKeyFor(uid));
     if (wishlistRaw != null) {
-      _wishlistIds
-        ..clear()
-        ..addAll(wishlistRaw);
+      _wishlistIds.addAll(wishlistRaw);
     }
 
-    final cartRaw = _prefs?.getString('cart_items');
+    final cartRaw = _prefs?.getString(_cartKeyFor(uid));
     if (cartRaw != null) {
       try {
         final list = jsonDecode(cartRaw) as List<dynamic>;
@@ -1041,6 +1082,7 @@ function doPost(e) {
         await docRef.set({'role': 'admin'}, SetOptions(merge: true));
       }
       _currentUser = existing;
+      _loadUserLocalCollections(fbUser.uid);
       return;
     }
 
@@ -1062,6 +1104,7 @@ function doPost(e) {
       'createdAt': FieldValue.serverTimestamp(),
     });
     _currentUser = created;
+    _loadUserLocalCollections(fbUser.uid);
   }
 
   String _mapFirebaseAuthError(FirebaseAuthException e) {
@@ -1133,6 +1176,14 @@ function doPost(e) {
     }
     _liveTrackingTimers.clear();
     _currentUser = null;
+    _cart = [];
+    _wishlistIds.clear();
+    _compareIds.clear();
+    _notifications.clear();
+    _activePushBanner = null;
+    _bannerTimer?.cancel();
+    _activeCartPopup = null;
+    _cartPopupTimer?.cancel();
     _orders = [];
     _allUsers = [];
     _remoteSupportChats = [];
@@ -1303,13 +1354,24 @@ function doPost(e) {
     } else {
       _wishlistIds.add(productId);
     }
-    _prefs?.setStringList('wishlist_ids', _wishlistIds.toList());
+    _persistWishlist();
     notifyListeners();
+  }
+
+  void _persistWishlist() {
+    final uid = _currentUser?.uid;
+    if (uid == null || uid.isEmpty) return;
+    _prefs?.setStringList(_wishlistKeyFor(uid), _wishlistIds.toList());
   }
 
   bool isWishlisted(String productId) => _wishlistIds.contains(productId);
 
-  void addToCart(Product product, {String? variant, int quantity = 1}) {
+  void addToCart(
+    Product product, {
+    String? variant,
+    int quantity = 1,
+    bool showPopup = true,
+  }) {
     final live = liveProductFor(product);
     if (live.stock <= 0) return;
     final chosenVariant = variant ??
@@ -1334,6 +1396,20 @@ function doPost(e) {
       );
     }
     _persistCart();
+    if (showPopup) {
+      _cartPopupTimer?.cancel();
+      _activeCartPopup = AddedToCartPopupData(
+        id: _uuid.v4(),
+        product: live,
+        variant: chosenVariant,
+        quantity: quantity.clamp(1, live.stock),
+        totalCartCount: cartCount,
+      );
+      _cartPopupTimer = Timer(const Duration(milliseconds: 3200), () {
+        _activeCartPopup = null;
+        notifyListeners();
+      });
+    }
     notifyListeners();
   }
 
@@ -1858,6 +1934,7 @@ function doPost(e) {
           live,
           variant: item.selectedVariant,
           quantity: item.quantity.clamp(1, live.stock),
+          showPopup: false,
         );
         added++;
       }
@@ -1877,9 +1954,15 @@ function doPost(e) {
     required int rating,
     required String comment,
     String? photoBase64,
+    List<String> photosBase64 = const [],
   }) async {
     final user = _currentUser;
     if (user == null) return;
+    final merged = <String>{
+      ...photosBase64.where((e) => e.trim().isNotEmpty),
+      if (photoBase64 != null && photoBase64.trim().isNotEmpty)
+        photoBase64.trim(),
+    }.toList();
     final review = ProductReview(
       id: 'rev-${_uuid.v4().substring(0, 8)}',
       productId: productId,
@@ -1888,7 +1971,8 @@ function doPost(e) {
       rating: rating,
       comment: comment.trim(),
       createdAt: DateTime.now(),
-      photoBase64: photoBase64,
+      photoBase64: merged.isNotEmpty ? merged.first : null,
+      photosBase64: merged,
     );
     _reviews.insert(0, review);
     if (_firebaseReady) {
@@ -2014,7 +2098,7 @@ function doPost(e) {
     _cart.clear();
     _wishlistIds.clear();
     _persistCart();
-    await _prefs?.setStringList('wishlist_ids', []);
+    _persistWishlist();
     notifyListeners();
   }
 
@@ -2024,7 +2108,7 @@ function doPost(e) {
     _cart.removeWhere((c) => c.product.id == productId);
     _wishlistIds.remove(productId);
     _persistCart();
-    await _prefs?.setStringList('wishlist_ids', _wishlistIds.toList());
+    _persistWishlist();
 
     if (_firebaseReady) {
       await FirebaseFirestore.instance
@@ -2968,8 +3052,10 @@ function doPost(e) {
   }
 
   void _persistCart() {
+    final uid = _currentUser?.uid;
+    if (uid == null || uid.isEmpty) return;
     _prefs?.setString(
-      'cart_items',
+      _cartKeyFor(uid),
       jsonEncode(_cart.map((c) => c.toMap()).toList()),
     );
   }
@@ -2977,6 +3063,7 @@ function doPost(e) {
   @override
   void dispose() {
     _bannerTimer?.cancel();
+    _cartPopupTimer?.cancel();
     for (final timer in _liveTrackingTimers.values) {
       timer.cancel();
     }
@@ -2992,4 +3079,20 @@ function doPost(e) {
     _storeConfigSub?.cancel();
     super.dispose();
   }
+}
+
+class AddedToCartPopupData {
+  const AddedToCartPopupData({
+    required this.id,
+    required this.product,
+    required this.variant,
+    required this.quantity,
+    required this.totalCartCount,
+  });
+
+  final String id;
+  final Product product;
+  final String variant;
+  final int quantity;
+  final int totalCartCount;
 }

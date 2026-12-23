@@ -9,6 +9,8 @@ import 'package:ecommerce/screens/admin/admin_growth_screen.dart';
 import 'package:ecommerce/screens/auth/auth_screen.dart';
 import 'package:ecommerce/screens/shared/profile_settings_screen.dart';
 import 'package:ecommerce/screens/user/home_screen.dart';
+import 'package:ecommerce/screens/user/search_screen.dart';
+import 'package:ecommerce/screens/user/support_screen.dart';
 import 'package:ecommerce/services/app_state.dart';
 import 'package:ecommerce/services/catalog_50.dart';
 import 'package:ecommerce/services/invoice_pdf.dart';
@@ -742,6 +744,185 @@ void main() {
       expect(find.text('Display Currency'), findsNothing);
       expect(find.text('EUR (€)'), findsNothing);
       expect(find.text('USD (\$)'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'SearchScreen hides category chips while typing and searches all categories',
+    (tester) async {
+      final state = AppState(enableFirebase: false);
+      await state.upsertProduct(
+        Product(
+          id: 'p-tech',
+          name: 'Pro Headset',
+          brand: 'Aether',
+          category: 'Tech & Gaming',
+          description: 'Wireless ANC headphones',
+          price: 100,
+          imageUrl: '',
+          stock: 5,
+          createdAt: DateTime.now(),
+        ),
+      );
+      await state.upsertProduct(
+        Product(
+          id: 'p-fashion',
+          name: 'Denim Jacket',
+          brand: 'Northline',
+          category: 'Fashion',
+          description: 'Classic blue jacket',
+          price: 80,
+          imageUrl: '',
+          stock: 5,
+          createdAt: DateTime.now(),
+        ),
+      );
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: state,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(StoreThemeStyle.softMinimalistClay, false),
+            home: const Scaffold(body: SearchScreen()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Initially chips are visible
+      expect(find.widgetWithText(ChoiceChip, 'Tech & Gaming'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, 'Fashion'), findsOneWidget);
+
+      // Select Tech & Gaming chip
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Tech & Gaming'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pro Headset'), findsOneWidget);
+      expect(find.text('Denim Jacket'), findsNothing);
+
+      // Type "Jacket" -> chips disappear, tune button stays, finds Fashion item across all categories
+      await tester.enterText(find.byType(TextField), 'Jacket');
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ChoiceChip, 'Tech & Gaming'), findsNothing);
+      expect(find.widgetWithText(ChoiceChip, 'Fashion'), findsNothing);
+      expect(find.byIcon(Icons.tune_rounded), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(ProductCard),
+          matching: find.text('Denim Jacket'),
+        ),
+        findsOneWidget,
+      );
+
+      // Clear search -> chips return
+      await tester.tap(find.byIcon(Icons.clear_rounded));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ChoiceChip, 'Tech & Gaming'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, 'Fashion'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Per-user cart/wishlist isolation, multi-photo review, share link, cart popup, SupportScreen & sign-out dialog',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final state = AppState(enableFirebase: false);
+      final prod = Product(
+        id: 'prod-share-1',
+        name: 'Glass Speaker',
+        brand: 'Aura',
+        category: 'Tech & Gaming',
+        description: 'Hi-Fi speaker',
+        price: 100,
+        imageUrl: '',
+        stock: 5,
+        createdAt: DateTime.now(),
+      );
+      await state.upsertProduct(prod);
+
+      // User A adds to cart & wishlist -> popup triggered
+      await state.updateUserProfile(
+        const AppUser(
+          uid: 'user-A',
+          name: 'User A',
+          email: 'a@example.com',
+          role: AppRole.user,
+        ),
+      );
+      state.toggleWishlist(prod.id);
+      state.addToCart(prod);
+      expect(state.wishlistCount, 1);
+      expect(state.cartCount, 1);
+      expect(state.activeCartPopup?.product.id, prod.id);
+      state.dismissCartPopup();
+      expect(state.activeCartPopup, isNull);
+
+      // Sign out -> clears cart & wishlist so a new account starts clean
+      await state.signOut();
+      expect(state.wishlistCount, 0);
+      expect(state.cartCount, 0);
+
+      // Share URL matches hosted deep link format
+      expect(
+        state.productShareUrl(prod.id),
+        'https://ecommerce69-5a7ad.web.app/product/prod-share-1',
+      );
+
+      // Multi-photo review deduplicates legacy photoBase64
+      final rev = ProductReview(
+        id: 'r1',
+        productId: prod.id,
+        userId: 'user-A',
+        userName: 'User A',
+        rating: 5,
+        comment: 'Great sound!',
+        createdAt: DateTime.now(),
+        photoBase64: 'AAA',
+        photosBase64: const ['AAA', 'BBB'],
+      );
+      expect(rev.allPhotosBase64, ['AAA', 'BBB']);
+
+      // SupportScreen has no Call or Email Ticket tabs
+      await state.updateUserProfile(
+        const AppUser(
+          uid: 'user-B',
+          name: 'User B',
+          email: 'b@example.com',
+          role: AppRole.user,
+        ),
+      );
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: state,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(StoreThemeStyle.softMinimalistClay, false),
+            home: const SupportScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Call'), findsNothing);
+      expect(find.text('Email Ticket'), findsNothing);
+      expect(find.text('AI Assistant & Live Specialist Chat'), findsOneWidget);
+
+      // ProfileSettingsScreen sign-out asks confirmation
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: state,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(StoreThemeStyle.softMinimalistClay, false),
+            home: const Scaffold(body: ProfileSettingsScreen()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).first, const Offset(0, -1200));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign Out'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sign Out?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(state.currentUser, isNotNull);
     },
   );
 }

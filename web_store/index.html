@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SnapMart — Fast Indian Shopping with Liquid Glass Design</title>
+  <meta name="description" content="Shop curated tech, fashion, beauty, organic, and home essentials at SnapMart with lightning-fast delivery across India." />
+  <meta property="og:title" content="SnapMart Storefront" />
+  <meta property="og:description" content="Curated products in INR with real-time pricing, reviews, and express delivery." />
+  <meta property="og:type" content="website" />
+  <meta name="theme-color" content="#D96B43" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Living Liquid Glass Ambient Orbs -->
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <!-- Smart "Open in App" Banner (shown when viewing a shared product link) -->
+  <div id="app-smart-banner" class="smart-banner glass hidden">
+    <div class="smart-banner-left">
+      <div class="brand-mark small" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M7 8V6a5 5 0 0 1 10 0v2m-11 0h12l1 12H5L6 8Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M13 11l-2.5 4h2L11.5 18l3-4.5h-2L13 11Z" fill="currentColor"/></svg>
+      </div>
+      <div>
+        <div class="smart-title">SnapMart App</div>
+        <div class="smart-sub">Best experience with live tracking</div>
+      </div>
+    </div>
+    <div class="smart-banner-actions">
+      <a id="open-app-btn" href="snapmart://product/" class="btn btn-primary btn-sm">Open in App</a>
+      <button id="dismiss-banner-btn" class="icon-btn" aria-label="Dismiss">✕</button>
+    </div>
+  </div>
+
+  <!-- Floating Liquid Glass Header -->
+  <header class="site-header">
+    <div class="header-inner glass">
+      <a href="/" class="brand" id="brand-home">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M7 8V6a5 5 0 0 1 10 0v2m-11 0h12l1 12H5L6 8Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M13 11l-2.5 4h2L11.5 18l3-4.5h-2L13 11Z" fill="currentColor"/></svg>
+        </div>
+        <div>
+          <span class="brand-name" id="store-name">SnapMart</span>
+          <span class="brand-tag">INDIA STORE</span>
+        </div>
+      </a>
+
+      <div class="search-wrap">
+        <svg class="search-icon" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2"/><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <input id="search-input" type="search" placeholder="Search products, brands, tags..." autocomplete="off" />
+        <button id="search-clear" class="icon-btn hidden" aria-label="Clear search">✕</button>
+      </div>
+
+      <div class="header-actions">
+        <button id="theme-toggle" class="icon-btn glass-chip" aria-label="Toggle dark mode" title="Toggle Dark Mode">☾</button>
+        <button id="cart-toggle" class="btn btn-glass cart-btn" aria-label="Open Cart">
+          <span>Bag</span>
+          <span id="cart-badge" class="badge">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Home Storefront View -->
+    <section id="store-view">
+      <!-- Dynamic Hero Carousel -->
+      <div id="hero-section" class="hero glass reveal">
+        <div class="hero-content">
+          <span id="hero-badge" class="hero-pill">⚡ Live Collection</span>
+          <h1 id="hero-title">Everything you love, delivered fast.</h1>
+          <p id="hero-subtitle">Real-time catalog synced with the SnapMart app. Transparent INR pricing &amp; instant sharing.</p>
+          <div class="hero-cta-row">
+            <button id="hero-cta" class="btn btn-primary">Explore Deals</button>
+            <div class="hero-dots" id="hero-dots"></div>
+          </div>
+        </div>
+        <div class="hero-visual-wrap">
+          <div class="hero-visual-stage">
+            <img id="hero-img" src="" alt="Featured product" class="hero-img" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Flash Promo Bar -->
+      <div id="promo-bar" class="promo-bar glass hidden reveal">
+        <div class="promo-left">
+          <span class="promo-flame">🔥</span>
+          <div>
+            <div id="promo-title" class="promo-title">Flash Deal</div>
+            <div id="promo-desc" class="promo-desc">Use code at checkout</div>
+          </div>
+        </div>
+        <div class="promo-right">
+          <span id="promo-timer" class="promo-timer"></span>
+          <button id="promo-copy" class="btn btn-glass btn-sm">Copy Code</button>
+        </div>
+      </div>
+
+      <!-- Category Chips (auto-hidden when typing) + Sort -->
+      <div class="toolbar reveal">
+        <div id="category-chips" class="chips-scroll"></div>
+        <select id="sort-select" class="sort-select glass-chip" aria-label="Sort products">
+          <option value="featured">Featured</option>
+          <option value="price-asc">Price: Low → High</option>
+          <option value="price-desc">Price: High → Low</option>
+          <option value="rating">Top Rated</option>
+        </select>
+      </div>
+
+      <!-- Loading Shimmer -->
+      <div id="product-grid" class="product-grid">
+        <div class="skeleton-card glass"></div>
+        <div class="skeleton-card glass"></div>
+        <div class="skeleton-card glass"></div>
+        <div class="skeleton-card glass"></div>
+      </div>
+
+      <div id="empty-state" class="empty-state glass hidden">
+        <h3>No matching products found</h3>
+        <p>Try another keyword or clear your search filter.</p>
+        <button id="empty-reset" class="btn btn-primary btn-sm">Show All Products</button>
+      </div>
+    </section>
+
+    <!-- Dynamic Product Detail View (/product/<id>) -->
+    <section id="product-view" class="hidden"></section>
+  </main>
+
+  <!-- Slide-in Liquid Glass Cart Drawer -->
+  <div id="cart-backdrop" class="drawer-backdrop hidden"></div>
+  <aside id="cart-drawer" class="cart-drawer glass" aria-label="Shopping Bag">
+    <div class="drawer-header">
+      <h2>Your Bag <span id="drawer-count" class="muted"></span></h2>
+      <button id="cart-close" class="icon-btn" aria-label="Close Cart">✕</button>
+    </div>
+    <div class="shipping-progress">
+      <div id="shipping-text" class="shipping-text">Free shipping over ₹6,300</div>
+      <div class="progress-track"><div id="shipping-bar" class="progress-fill"></div></div>
+    </div>
+    <div id="cart-items" class="cart-items"></div>
+    <div class="drawer-footer">
+      <div class="summary-row"><span>Subtotal</span><strong id="cart-subtotal">₹0</strong></div>
+      <p class="drawer-note">Complete secure payment, loyalty points &amp; live tracking in the SnapMart mobile app.</p>
+      <a id="checkout-app-link" href="snapmart://product/" class="btn btn-primary btn-block">Continue in SnapMart App</a>
+    </div>
+  </aside>
+
+  <!-- Animated Add-to-Cart Liquid Glass Popup -->
+  <div id="cart-toast" class="cart-toast glass" role="status" aria-live="polite">
+    <div class="toast-thumb-wrap">
+      <img id="toast-img" src="" alt="" />
+      <span class="toast-check">✓</span>
+    </div>
+    <div class="toast-body">
+      <div class="toast-label">Added to your bag</div>
+      <div id="toast-title" class="toast-title"></div>
+      <div id="toast-meta" class="toast-meta"></div>
+    </div>
+    <button id="toast-view-cart" class="btn btn-primary btn-sm">View Bag</button>
+  </div>
+
+  <!-- Fullscreen Image Lightbox -->
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true">
+    <button id="lightbox-close" class="icon-btn lightbox-close" aria-label="Close preview">✕</button>
+    <img id="lightbox-img" src="" alt="Preview" />
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner glass">
+      <div>
+        <strong id="footer-store">SnapMart India</strong>
+        <p class="muted">Real-time storefront synced with Firebase Firestore • Prices in INR (₹).</p>
+      </div>
+      <div class="footer-links">
+        <a href="/">Home</a>
+        <a href="snapmart://product/">Open App</a>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

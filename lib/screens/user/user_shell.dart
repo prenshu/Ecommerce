@@ -10,6 +10,7 @@ import '../shared/profile_settings_screen.dart';
 import 'cart_checkout_screen.dart';
 import 'home_screen.dart';
 import 'orders_screen.dart';
+import 'product_detail_screen.dart';
 import 'search_screen.dart';
 import 'support_screen.dart';
 import 'wishlist_screen.dart';
@@ -26,6 +27,8 @@ class _UserShellState extends State<UserShell> {
   bool _searchVoice = false;
   bool _searchImage = false;
   int _searchKeyCounter = 0;
+  bool _searchHasQuery = false;
+  int _searchClearNonce = 0;
 
   void _openSearch({bool startVoice = false, bool startImage = false}) {
     setState(() {
@@ -119,13 +122,17 @@ class _UserShellState extends State<UserShell> {
     final state = context.read<AppState>();
     final shellData = context.select<AppState, ({
       int wishlistCount,
+      int cartCount,
       int? requestedUserTab,
       bool hasCompared,
+      String? deepLinkProductId,
     })>(
       (s) => (
         wishlistCount: s.wishlistCount,
+        cartCount: s.cartCount,
         requestedUserTab: s.requestedUserTab,
         hasCompared: s.comparedProducts.isNotEmpty,
+        deepLinkProductId: s.pendingDeepLinkProductId,
       ),
     );
     final tokens = context.storeTokens;
@@ -135,6 +142,21 @@ class _UserShellState extends State<UserShell> {
         final target = state.consumeRequestedUserTab();
         if (target != null && mounted && _tabIndex != target) {
           setState(() => _tabIndex = target);
+        }
+      });
+    }
+
+    if (shellData.deepLinkProductId != null && state.products.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final id = state.consumePendingDeepLinkProduct();
+        if (id == null || !mounted) return;
+        final match = state.products.where((p) => p.id == id).firstOrNull;
+        if (match != null) {
+          Navigator.of(context).push(
+            MotionRoute.slideFade(
+              ProductDetailScreen(product: match, heroPrefix: 'deeplink'),
+            ),
+          );
         }
       });
     }
@@ -150,13 +172,32 @@ class _UserShellState extends State<UserShell> {
         key: ValueKey('search-$_searchKeyCounter'),
         initialVoice: _searchVoice,
         initialImage: _searchImage,
+        clearNonce: _searchClearNonce,
+        onQueryChanged: (hasQuery) {
+          if (_searchHasQuery != hasQuery && mounted) {
+            setState(() => _searchHasQuery = hasQuery);
+          }
+        },
       ),
       const OrdersScreen(),
       const WishlistScreen(),
       ProfileSettingsScreen(onOpenSupport: _openSupport),
     ];
 
-    return Scaffold(
+    final shouldClearSearchOnBack = _tabIndex == 1 && _searchHasQuery;
+
+    return PopScope(
+      canPop: !shouldClearSearchOnBack,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_tabIndex == 1 && _searchHasQuery) {
+          setState(() {
+            _searchClearNonce++;
+            _searchHasQuery = false;
+          });
+        }
+      },
+      child: Scaffold(
       body: Stack(
         children: [
           const Positioned.fill(
@@ -190,12 +231,12 @@ class _UserShellState extends State<UserShell> {
               child: FloatingCompareBar(),
             ),
 
-          // Floating 24/7 AI Support & Bag Quick Pill (above bottom nav on Home/Search)
+          // Floating 24/7 AI Support Pill (above Cart pill on Home/Search)
           if (_tabIndex == 0 || _tabIndex == 1)
             Positioned(
               key: const ValueKey('user-support-pill'),
               right: 16,
-              bottom: 92,
+              bottom: 150,
               child: Semantics(
                 button: true,
                 label: '24/7 AI & Live Support',
@@ -216,6 +257,44 @@ class _UserShellState extends State<UserShell> {
                 ),
               ),
             ),
+
+          // Easy-Access Floating Liquid Glass Cart Button with Live Badge
+          if (_tabIndex != 4)
+            Positioned(
+              key: const ValueKey('user-cart-pill'),
+              right: 16,
+              bottom: 92,
+              child: Semantics(
+                button: true,
+                label: 'Open Shopping Cart',
+                child: Tooltip(
+                  message: 'Shopping Cart',
+                  child: GestureDetector(
+                    onTap: _openCart,
+                    child: GlassContainer(
+                      padding: const EdgeInsets.all(12),
+                      borderRadius: 18,
+                      child: AnimatedNumericBadge(
+                        count: shellData.cartCount,
+                        child: Icon(
+                          Icons.shopping_bag_outlined,
+                          size: 22,
+                          color: tokens.buyActionColor,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+          // Animated Add-to-Cart Liquid Glass Popup
+          Positioned.fill(
+            child: AddedToCartPopupOverlay(
+              onViewCart: _openCart,
+              bottomOffset: 94,
+            ),
+          ),
 
           // Floating Glassmorphic Bottom Navigation Bar with Gliding Pill
           Positioned(
@@ -274,6 +353,7 @@ class _UserShellState extends State<UserShell> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

@@ -439,6 +439,7 @@ class ProductReview {
     this.verifiedPurchase = true,
     this.helpfulCount = 0,
     this.photoBase64,
+    this.photosBase64 = const [],
   });
 
   final String id;
@@ -451,8 +452,27 @@ class ProductReview {
   final bool verifiedPurchase;
   final int helpfulCount;
   final String? photoBase64;
+  final List<String> photosBase64;
 
-  ProductReview copyWith({int? helpfulCount, String? photoBase64}) {
+  /// All review images (new multi-photo list plus any legacy single photo),
+  /// deduplicated and non-empty.
+  List<String> get allPhotosBase64 {
+    final seen = <String>{};
+    final out = <String>[];
+    for (final p in [...photosBase64, ?photoBase64]) {
+      final trimmed = p.trim();
+      if (trimmed.isNotEmpty && seen.add(trimmed)) {
+        out.add(trimmed);
+      }
+    }
+    return out;
+  }
+
+  ProductReview copyWith({
+    int? helpfulCount,
+    String? photoBase64,
+    List<String>? photosBase64,
+  }) {
     return ProductReview(
       id: id,
       productId: productId,
@@ -464,23 +484,33 @@ class ProductReview {
       verifiedPurchase: verifiedPurchase,
       helpfulCount: helpfulCount ?? this.helpfulCount,
       photoBase64: photoBase64 ?? this.photoBase64,
+      photosBase64: photosBase64 ?? this.photosBase64,
     );
   }
 
-  Map<String, dynamic> toMap() => {
-        'id': id,
-        'productId': productId,
-        'userId': userId,
-        'userName': userName,
-        'rating': rating,
-        'comment': comment,
-        'createdAt': createdAt.toIso8601String(),
-        'verifiedPurchase': verifiedPurchase,
-        'helpfulCount': helpfulCount,
-        'photoBase64': photoBase64,
-      };
+  Map<String, dynamic> toMap() {
+    final combined = allPhotosBase64;
+    return {
+      'id': id,
+      'productId': productId,
+      'userId': userId,
+      'userName': userName,
+      'rating': rating,
+      'comment': comment,
+      'createdAt': createdAt.toIso8601String(),
+      'verifiedPurchase': verifiedPurchase,
+      'helpfulCount': helpfulCount,
+      'photoBase64': combined.isNotEmpty ? combined.first : null,
+      'photosBase64': combined,
+    };
+  }
 
   factory ProductReview.fromMap(Map<String, dynamic> map) {
+    final listRaw = (map['photosBase64'] as List<dynamic>? ?? const [])
+        .map((e) => e.toString())
+        .where((e) => e.trim().isNotEmpty)
+        .toList();
+    final legacy = map['photoBase64'] as String?;
     return ProductReview(
       id: (map['id'] ?? '').toString(),
       productId: (map['productId'] ?? '').toString(),
@@ -493,7 +523,8 @@ class ProductReview {
           DateTime.now(),
       verifiedPurchase: map['verifiedPurchase'] ?? true,
       helpfulCount: (map['helpfulCount'] as num?)?.toInt() ?? 0,
-      photoBase64: map['photoBase64'] as String?,
+      photoBase64: legacy,
+      photosBase64: listRaw,
     );
   }
 }

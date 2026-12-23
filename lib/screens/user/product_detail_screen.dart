@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../models/models.dart';
 import '../../services/app_state.dart';
@@ -51,13 +52,20 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   void _openLightbox({
     required List<String> urls,
     String? memoryBase64,
+    List<String> memoryImagesBase64 = const [],
     int initialIndex = 0,
   }) {
-    final total = memoryBase64 != null && memoryBase64.isNotEmpty
-        ? 1
+    final memList = memoryImagesBase64.isNotEmpty
+        ? memoryImagesBase64
+        : (memoryBase64 != null && memoryBase64.isNotEmpty
+            ? [memoryBase64]
+            : const <String>[]);
+    final total = memList.isNotEmpty
+        ? memList.length
         : (urls.isEmpty ? 1 : urls.length);
-    final controller = PageController(initialPage: initialIndex);
-    int current = initialIndex;
+    final safeInitial = initialIndex.clamp(0, total - 1);
+    final controller = PageController(initialPage: safeInitial);
+    int current = safeInitial;
 
     showDialog<void>(
       context: context,
@@ -73,9 +81,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 onPageChanged: (i) => setDialogState(() => current = i),
                 itemBuilder: (_, index) {
                   Widget content;
-                  if (memoryBase64 != null && memoryBase64.isNotEmpty) {
+                  if (memList.isNotEmpty) {
                     content = Image.memory(
-                      base64Decode(memoryBase64),
+                      base64Decode(memList[index]),
                       fit: BoxFit.contain,
                     );
                   } else if (urls.isNotEmpty) {
@@ -142,141 +150,182 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           ),
         ),
       ),
-    );
+    ).whenComplete(controller.dispose);
   }
 
   Future<void> _showWriteReviewModal(BuildContext context, Product product) async {
     int stars = 5;
     final commentCtrl = TextEditingController();
     final formKey = GlobalKey<FormState>();
-    String? reviewPhotoBase64;
+    final reviewPhotosBase64 = <String>[];
     final picker = ImagePicker();
+    const maxPhotos = 5;
 
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            8,
-            20,
-            MediaQuery.viewInsetsOf(ctx).bottom + 24,
-          ),
-          child: SingleChildScrollView(
-            child: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'Write a Customer Review',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(5, (i) {
-                      final active = i < stars;
-                      return IconButton(
-                        onPressed: () => setModalState(() => stars = i + 1),
-                        icon: Icon(
-                          active ? Icons.star_rounded : Icons.star_border_rounded,
-                          color: const Color(0xFFF59E0B),
-                          size: 34,
-                        ),
-                      );
-                    }),
-                  ),
-                  const SizedBox(height: 8),
-                  TextFormField(
-                    controller: commentCtrl,
-                    maxLines: 3,
-                    decoration: const InputDecoration(
-                      labelText: 'Your experience with this item',
-                      hintText: 'Share quality, fit, battery, or delivery thoughts...',
+      builder: (ctx) {
+        final tokens = ctx.storeTokens;
+        return StatefulBuilder(
+          builder: (ctx, setModalState) => Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              8,
+              20,
+              MediaQuery.viewInsetsOf(ctx).bottom + 24,
+            ),
+            child: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Write a Customer Review',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
                     ),
-                    validator: (v) {
-                      final req = Validators.requiredField(v, 'Review comment');
-                      if (req != null) return req;
-                      if (v!.trim().length < 8) {
-                        return 'Please write at least 8 characters';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: () async {
-                          final picked = await picker.pickImage(
-                            source: ImageSource.gallery,
-                            maxWidth: 640,
-                            imageQuality: 72,
-                          );
-                          if (picked != null) {
-                            final bytes = await picked.readAsBytes();
-                            setModalState(() {
-                              reviewPhotoBase64 = base64Encode(bytes);
-                            });
-                          }
-                        },
-                        icon: const Icon(Icons.add_a_photo_outlined, size: 17),
-                        label: Text(
-                          reviewPhotoBase64 == null
-                              ? 'Add Photo (Optional)'
-                              : 'Change Photo',
-                        ),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: List.generate(5, (i) {
+                        final active = i < stars;
+                        return IconButton(
+                          onPressed: () => setModalState(() => stars = i + 1),
+                          icon: Icon(
+                            active ? Icons.star_rounded : Icons.star_border_rounded,
+                            color: const Color(0xFFF59E0B),
+                            size: 34,
+                          ),
+                        );
+                      }),
+                    ),
+                    const SizedBox(height: 8),
+                    TextFormField(
+                      controller: commentCtrl,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        labelText: 'Your experience with this item',
+                        hintText: 'Share quality, fit, battery, or delivery thoughts...',
                       ),
-                      if (reviewPhotoBase64 != null) ...[
-                        const SizedBox(width: 10),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: Image.memory(
-                            base64Decode(reviewPhotoBase64!),
-                            width: 44,
-                            height: 44,
-                            fit: BoxFit.cover,
+                      validator: (v) {
+                        final req = Validators.requiredField(v, 'Review comment');
+                        if (req != null) return req;
+                        if (v!.trim().length < 8) {
+                          return 'Please write at least 8 characters';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: reviewPhotosBase64.length >= maxPhotos
+                              ? null
+                              : () async {
+                                  final remaining =
+                                      maxPhotos - reviewPhotosBase64.length;
+                                  final pickedList = await picker.pickMultiImage(
+                                    maxWidth: 720,
+                                    imageQuality: 72,
+                                  );
+                                  if (pickedList.isEmpty) return;
+                                  final encoded = <String>[];
+                                  for (final file
+                                      in pickedList.take(remaining)) {
+                                    final bytes = await file.readAsBytes();
+                                    encoded.add(base64Encode(bytes));
+                                  }
+                                  if (!ctx.mounted) return;
+                                  setModalState(() {
+                                    reviewPhotosBase64.addAll(encoded);
+                                  });
+                                },
+                          icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+                          label: Text(
+                            reviewPhotosBase64.isEmpty
+                                ? 'Add Photos (Up to $maxPhotos)'
+                                : 'Add More (${reviewPhotosBase64.length}/$maxPhotos)',
                           ),
                         ),
-                        IconButton(
-                          tooltip: 'Remove photo',
-                          onPressed: () =>
-                              setModalState(() => reviewPhotoBase64 = null),
-                          icon: const Icon(Icons.close_rounded, size: 18),
-                        ),
+                        const Spacer(),
+                        if (reviewPhotosBase64.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: tokens.buyActionColor.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: tokens.buyActionColor.withValues(alpha: 0.4),
+                              ),
+                            ),
+                            child: Text(
+                              '${reviewPhotosBase64.length} added',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: tokens.buyActionColor,
+                              ),
+                            ),
+                          ),
                       ],
+                    ),
+                    if (reviewPhotosBase64.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        height: 88,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: reviewPhotosBase64.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 10),
+                          itemBuilder: (_, idx) => _BorderedReviewPhotoTile(
+                            base64Data: reviewPhotosBase64[idx],
+                            size: 82,
+                            tokens: tokens,
+                            onTap: () => _openLightbox(
+                              urls: const [],
+                              memoryImagesBase64: reviewPhotosBase64,
+                              initialIndex: idx,
+                            ),
+                            onRemove: () => setModalState(
+                              () => reviewPhotosBase64.removeAt(idx),
+                            ),
+                          ),
+                        ),
+                      ),
                     ],
-                  ),
-                  const SizedBox(height: 14),
-                  BuyPrimaryButton(
-                    label: 'Post Review',
-                    onPressed: () async {
-                      if (!(formKey.currentState?.validate() ?? false)) return;
-                      final messenger = ScaffoldMessenger.of(context);
-                      await context.read<AppState>().addProductReview(
-                            productId: product.id,
-                            rating: stars,
-                            comment: commentCtrl.text,
-                            photoBase64: reviewPhotoBase64,
-                          );
-                      if (!ctx.mounted) return;
-                      Navigator.pop(ctx);
-                      messenger.showSnackBar(
-                        const SnackBar(content: Text('Thanks! Your review is live.')),
-                      );
-                    },
-                  ),
-                ],
+                    const SizedBox(height: 16),
+                    BuyPrimaryButton(
+                      label: 'Post Review',
+                      onPressed: () async {
+                        if (!(formKey.currentState?.validate() ?? false)) return;
+                        final messenger = ScaffoldMessenger.of(context);
+                        await context.read<AppState>().addProductReview(
+                              productId: product.id,
+                              rating: stars,
+                              comment: commentCtrl.text,
+                              photosBase64: List<String>.from(reviewPhotosBase64),
+                            );
+                        if (!ctx.mounted) return;
+                        Navigator.pop(ctx);
+                        messenger.showSnackBar(
+                          const SnackBar(content: Text('Thanks! Your review is live.')),
+                        );
+                      },
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-      ),
-    );
+        );
+      },
+    ).whenComplete(commentCtrl.dispose);
   }
 
   @override
@@ -293,9 +342,8 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     final allReviews = state.reviewsForProduct(product.id);
     final reviews = switch (_reviewFilter) {
       '5★ Only' => allReviews.where((r) => r.rating == 5).toList(),
-      'With Photos' => allReviews
-          .where((r) => r.photoBase64 != null && r.photoBase64!.isNotEmpty)
-          .toList(),
+      'With Photos' =>
+          allReviews.where((r) => r.allPhotosBase64.isNotEmpty).toList(),
       'Verified' => allReviews.where((r) => r.verifiedPurchase).toList(),
       _ => allReviews,
     };
@@ -346,18 +394,26 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           ),
           IconButton(
             tooltip: 'Share product',
-            onPressed: () {
-              Clipboard.setData(
-                ClipboardData(
-                  text:
-                      '${product.name} (${state.formatPrice(product.price)}) on ${state.storeName}',
-                ),
-              );
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Product details copied to clipboard'),
-                ),
-              );
+            onPressed: () async {
+              final shareUrl = state.productShareUrl(product.id);
+              final shareText =
+                  'Check out ${product.name} (${state.formatPrice(product.price)}) on ${state.storeName}!\n$shareUrl';
+              final messenger = ScaffoldMessenger.of(context);
+              try {
+                await SharePlus.instance.share(
+                  ShareParams(
+                    text: shareText,
+                    subject: '${product.name} • ${state.storeName}',
+                  ),
+                );
+              } catch (_) {
+                await Clipboard.setData(ClipboardData(text: shareText));
+                messenger.showSnackBar(
+                  const SnackBar(
+                    content: Text('Product share link copied to clipboard!'),
+                  ),
+                );
+              }
             },
             icon: const Icon(Icons.share_outlined),
           ),
@@ -986,21 +1042,25 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                                 color: tokens.textPrimary,
                               ),
                             ),
-                            if (r.photoBase64 != null &&
-                                r.photoBase64!.isNotEmpty) ...[
+                            if (r.allPhotosBase64.isNotEmpty) ...[
                               const SizedBox(height: 10),
-                              GestureDetector(
-                                onTap: () => _openLightbox(
-                                  urls: const [],
-                                  memoryBase64: r.photoBase64,
-                                ),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(10),
-                                  child: Image.memory(
-                                    base64Decode(r.photoBase64!),
-                                    height: 120,
-                                    width: 160,
-                                    fit: BoxFit.cover,
+                              SizedBox(
+                                height: 112,
+                                child: ListView.separated(
+                                  scrollDirection: Axis.horizontal,
+                                  itemCount: r.allPhotosBase64.length,
+                                  separatorBuilder: (_, _) =>
+                                      const SizedBox(width: 10),
+                                  itemBuilder: (_, photoIdx) =>
+                                      _BorderedReviewPhotoTile(
+                                    base64Data: r.allPhotosBase64[photoIdx],
+                                    size: 104,
+                                    tokens: tokens,
+                                    onTap: () => _openLightbox(
+                                      urls: const [],
+                                      memoryImagesBase64: r.allPhotosBase64,
+                                      initialIndex: photoIdx,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -1100,20 +1160,11 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                     Expanded(
                       child: OutlinedButton.icon(
                         onPressed: product.stock > 0
-                            ? () {
-                                state.addToCart(
+                            ? () => state.addToCart(
                                   product,
                                   variant: _selectedVariant,
                                   quantity: _quantity,
-                                );
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      'Added $_quantity × ${product.name} to bag',
-                                    ),
-                                  ),
-                                );
-                              }
+                                )
                             : null,
                         icon: const Icon(Icons.add_shopping_cart_rounded),
                         label: const Text('Add to Bag'),
@@ -1130,6 +1181,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                                   product,
                                   variant: _selectedVariant,
                                   quantity: _quantity,
+                                  showPopup: false,
                                 );
                                 Navigator.of(context).push(
                                   MotionRoute.slideFade(
@@ -1143,6 +1195,18 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                   ],
                 ),
               ),
+            ),
+          ),
+
+          // Animated Add-to-Cart Liquid Glass Popup
+          Positioned.fill(
+            child: AddedToCartPopupOverlay(
+              bottomOffset: 92,
+              onViewCart: () {
+                Navigator.of(context).push(
+                  MotionRoute.slideFade(const CartCheckoutScreen()),
+                );
+              },
             ),
           ),
         ],
@@ -1236,6 +1300,100 @@ class _RatingBreakdownCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _BorderedReviewPhotoTile extends StatelessWidget {
+  const _BorderedReviewPhotoTile({
+    required this.base64Data,
+    required this.size,
+    required this.tokens,
+    required this.onTap,
+    this.onRemove,
+  });
+
+  final String base64Data;
+  final double size;
+  final StoreThemeTokens tokens;
+  final VoidCallback onTap;
+  final VoidCallback? onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        GestureDetector(
+          onTap: onTap,
+          child: Container(
+            width: size,
+            height: size,
+            padding: const EdgeInsets.all(2.4),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(15),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  tokens.buyActionColor,
+                  tokens.secondaryAccent.withValues(alpha: 0.75),
+                  tokens.glassBorderColor,
+                ],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: tokens.buyActionColor.withValues(alpha: 0.22),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Container(
+              padding: const EdgeInsets.all(1.5),
+              decoration: BoxDecoration(
+                color: tokens.surfaceCard,
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(11.5),
+                child: Image.memory(
+                  base64Decode(base64Data),
+                  fit: BoxFit.cover,
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (onRemove != null)
+          Positioned(
+            top: -5,
+            right: -5,
+            child: GestureDetector(
+              onTap: onRemove,
+              child: Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEF4444),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: tokens.surfaceCard, width: 1.5),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x33000000),
+                      blurRadius: 4,
+                      offset: Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: const Icon(
+                  Icons.close_rounded,
+                  size: 12,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

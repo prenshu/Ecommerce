@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'screens/admin/admin_shell.dart';
@@ -13,13 +15,69 @@ void main() {
   runApp(const EcommerceApp());
 }
 
-class EcommerceApp extends StatelessWidget {
+class EcommerceApp extends StatefulWidget {
   const EcommerceApp({super.key});
 
   @override
+  State<EcommerceApp> createState() => _EcommerceAppState();
+}
+
+class _EcommerceAppState extends State<EcommerceApp> {
+  final _appState = AppState();
+  final _appLinks = AppLinks();
+  StreamSubscription<Uri>? _linkSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _initDeepLinks();
+  }
+
+  Future<void> _initDeepLinks() async {
+    try {
+      final initialUri = await _appLinks.getInitialLink();
+      if (initialUri != null) {
+        _handleIncomingUri(initialUri);
+      }
+      _linkSub = _appLinks.uriLinkStream.listen(
+        _handleIncomingUri,
+        onError: (_) {},
+      );
+    } catch (_) {}
+  }
+
+  void _handleIncomingUri(Uri uri) {
+    // Supports:
+    //   https://ecommerce69-5a7ad.web.app/product/<id>
+    //   https://ecommerce69-5a7ad.web.app/?product=<id>
+    //   snapmart://product/<id>
+    String? productId;
+    if (uri.scheme == 'snapmart' && uri.host == 'product') {
+      if (uri.pathSegments.isNotEmpty) {
+        productId = uri.pathSegments.first;
+      }
+    } else if (uri.pathSegments.length >= 2 &&
+        uri.pathSegments[0] == 'product') {
+      productId = uri.pathSegments[1];
+    } else if (uri.queryParameters.containsKey('product')) {
+      productId = uri.queryParameters['product'];
+    }
+    if (productId != null && productId.trim().isNotEmpty) {
+      _appState.setPendingDeepLinkProduct(productId);
+    }
+  }
+
+  @override
+  void dispose() {
+    _linkSub?.cancel();
+    _appState.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider(
-      create: (_) => AppState(),
+    return ChangeNotifierProvider.value(
+      value: _appState,
       child: Selector<AppState, ({
         String storeName,
         StoreThemeStyle themeStyle,

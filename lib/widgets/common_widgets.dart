@@ -1081,16 +1081,7 @@ class ProductCard extends StatelessWidget {
                 icon: product.stock > 0 ? Icons.add_shopping_cart_rounded : null,
                 compact: true,
                 onPressed: product.stock > 0
-                    ? () {
-                        state.addToCart(product);
-                        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('${product.name} added to bag'),
-                            duration: const Duration(seconds: 2),
-                          ),
-                        );
-                      }
+                    ? () => state.addToCart(product)
                     : null,
               ),
             ],
@@ -1441,12 +1432,7 @@ class _CompareHeaderCard extends StatelessWidget {
             label: product.stock > 0 ? 'Add to Bag' : 'Out',
             compact: true,
             onPressed: product.stock > 0
-                ? () {
-                    state.addToCart(product);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('${product.name} added to bag')),
-                    );
-                  }
+                ? () => state.addToCart(product)
                 : null,
           ),
         ],
@@ -1498,6 +1484,158 @@ class _CompareRow extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Animated Liquid Glass popup banner shown whenever an item is added to cart.
+/// Replaces plain SnackBars across the app with product preview & 1-tap View Cart.
+class AddedToCartPopupOverlay extends StatelessWidget {
+  const AddedToCartPopupOverlay({
+    super.key,
+    required this.onViewCart,
+    this.bottomOffset = 94,
+  });
+
+  final VoidCallback onViewCart;
+  final double bottomOffset;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    final data = state.activeCartPopup;
+    final tokens = context.storeTokens;
+
+    return IgnorePointer(
+      ignoring: data == null,
+      child: AnimatedSlide(
+        offset: data == null ? const Offset(0, 1.35) : Offset.zero,
+        duration: const Duration(milliseconds: 420),
+        curve: Curves.easeOutBack,
+        child: AnimatedOpacity(
+          opacity: data == null ? 0 : 1,
+          duration: const Duration(milliseconds: 240),
+          child: data == null
+              ? const SizedBox.shrink()
+              : SafeArea(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(16, 0, 16, bottomOffset),
+                    child: Align(
+                      alignment: Alignment.bottomCenter,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 460),
+                        child: GlassContainer(
+                          borderRadius: 22,
+                          padding: const EdgeInsets.all(10),
+                          child: Row(
+                            children: [
+                              Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  SizedBox(
+                                    width: 52,
+                                    height: 52,
+                                    child: ProductVisual(
+                                      product: data.product,
+                                      borderRadius: 12,
+                                    ),
+                                  ),
+                                  Positioned(
+                                    right: -4,
+                                    bottom: -4,
+                                    child: TweenAnimationBuilder<double>(
+                                      key: ValueKey(data.id),
+                                      tween: Tween(begin: 0.2, end: 1.0),
+                                      duration: const Duration(
+                                        milliseconds: 420,
+                                      ),
+                                      curve: Curves.elasticOut,
+                                      builder: (_, scale, child) =>
+                                          Transform.scale(
+                                        scale: scale,
+                                        child: child,
+                                      ),
+                                      child: Container(
+                                        padding: const EdgeInsets.all(3),
+                                        decoration: const BoxDecoration(
+                                          color: Color(0xFF10B981),
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Icon(
+                                          Icons.check_rounded,
+                                          size: 12,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Added to your bag',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: Color(0xFF10B981),
+                                      ),
+                                    ),
+                                    Text(
+                                      data.product.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: tokens.textPrimary,
+                                      ),
+                                    ),
+                                    Text(
+                                      '${data.variant} • Qty ${data.quantity} • ${state.formatPrice(data.product.price * data.quantity)}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: tokens.textMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              BuyPrimaryButton(
+                                label: 'Cart (${data.totalCartCount})',
+                                compact: true,
+                                onPressed: () {
+                                  state.dismissCartPopup();
+                                  onViewCart();
+                                },
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'Dismiss',
+                                onPressed: state.dismissCartPopup,
+                                icon: Icon(
+                                  Icons.close_rounded,
+                                  size: 18,
+                                  color: tokens.textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+        ),
       ),
     );
   }

@@ -953,21 +953,13 @@ class _SupportDeskTab extends StatelessWidget {
               ),
             );
           }),
-        const SizedBox(height: 16),
-        Text(
-          'Support Tickets (${state.supportTickets.length})',
-          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15.5),
-        ),
-        const SizedBox(height: 8),
-        if (state.supportTickets.isEmpty)
-          ThemeSurfaceCard(
-            padding: const EdgeInsets.all(14),
-            child: Text(
-              'No email or callback tickets submitted yet.',
-              style: TextStyle(color: tokens.textMuted),
-            ),
-          )
-        else
+        if (state.supportTickets.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(
+            'Legacy Support Tickets (${state.supportTickets.length})',
+            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15.5),
+          ),
+          const SizedBox(height: 8),
           ...state.supportTickets.map(
             (t) => Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -1019,6 +1011,7 @@ class _SupportDeskTab extends StatelessWidget {
               ),
             ),
           ),
+        ],
       ],
     );
   }

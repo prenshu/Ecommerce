@@ -1114,7 +1114,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.support_agent_rounded),
                     title: const Text('24/7 Customer Support'),
-                    subtitle: const Text('AI Chatbot, Live Chat, Call & Email'),
+                    subtitle: const Text('AI Assistant & Live Specialist Chat'),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: widget.onOpenSupport,
                   ),
@@ -1133,7 +1133,34 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                       fontWeight: FontWeight.w800,
                     ),
                   ),
-                  onTap: state.signOut,
+                  onTap: () async {
+                    final confirmed = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('Sign Out?'),
+                        content: const Text(
+                          'Are you sure you want to sign out of your SnapMart account?',
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx, false),
+                            child: const Text('Cancel'),
+                          ),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFFEF4444),
+                              foregroundColor: Colors.white,
+                            ),
+                            onPressed: () => Navigator.pop(ctx, true),
+                            child: const Text('Sign Out'),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (confirmed == true) {
+                      await state.signOut();
+                    }
+                  },
                 ),
               ],
             ),

@@ -41,10 +41,14 @@ class SearchScreen extends StatefulWidget {
     super.key,
     this.initialVoice = false,
     this.initialImage = false,
+    this.onQueryChanged,
+    this.clearNonce = 0,
   });
 
   final bool initialVoice;
   final bool initialImage;
+  final ValueChanged<bool>? onQueryChanged;
+  final int clearNonce;
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -82,6 +86,26 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   @override
+  void didUpdateWidget(covariant SearchScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.clearNonce != oldWidget.clearNonce) {
+      _clearSearchFromBack();
+    }
+  }
+
+  void _clearSearchFromBack() {
+    _searchCtrl.clear();
+    _focusNode.unfocus();
+    setState(() {
+      _query = '';
+      _showSuggestions = false;
+      _visualSearchSummary = null;
+      _searchedImageBytes = null;
+    });
+    widget.onQueryChanged?.call(false);
+  }
+
+  @override
   void dispose() {
     _searchCtrl.dispose();
     _focusNode.dispose();
@@ -97,6 +121,7 @@ class _SearchScreenState extends State<SearchScreen> {
       _visualSearchSummary = null;
     });
     _focusNode.unfocus();
+    widget.onQueryChanged?.call(q.trim().isNotEmpty);
     if (q.trim().isNotEmpty) {
       context.read<AppState>().addRecentSearch(q);
     }
@@ -535,7 +560,9 @@ class _SearchScreenState extends State<SearchScreen> {
     final tokens =
         q.isEmpty ? const <String>[] : q.split(' ').where((t) => t.isNotEmpty).toList();
     final results = base.where((p) {
-      if (_selectedCategory != 'All' && p.category != _selectedCategory) {
+      if (tokens.isEmpty &&
+          _selectedCategory != 'All' &&
+          p.category != _selectedCategory) {
         return false;
       }
       if (p.price < _priceRange.start || p.price > _priceRange.end) {
@@ -606,14 +633,19 @@ class _SearchScreenState extends State<SearchScreen> {
                   child: TextField(
                     controller: _searchCtrl,
                     focusNode: _focusNode,
-                    onChanged: (v) => setState(() {
-                      _query = v;
-                      _showSuggestions = true;
-                      if (v.isNotEmpty) {
-                        _visualSearchSummary = null;
-                        _searchedImageBytes = null;
-                      }
-                    }),
+                    onChanged: (v) {
+                      setState(() {
+                        _query = v;
+                        _showSuggestions = true;
+                        if (v.isNotEmpty) {
+                          _visualSearchSummary = null;
+                          _searchedImageBytes = null;
+                        }
+                      });
+                      widget.onQueryChanged?.call(
+                        v.trim().isNotEmpty || _visualSearchSummary != null,
+                      );
+                    },
                     onSubmitted: _applyQuery,
                     decoration: InputDecoration(
                       hintText: 'Smart search products, brands...',
@@ -727,43 +759,48 @@ class _SearchScreenState extends State<SearchScreen> {
                     ),
                     IconButton(
                       icon: const Icon(Icons.close_rounded, size: 18),
-                      onPressed: () => setState(() {
-                        _visualSearchSummary = null;
-                        _searchedImageBytes = null;
-                      }),
+                      onPressed: () {
+                        setState(() {
+                          _visualSearchSummary = null;
+                          _searchedImageBytes = null;
+                        });
+                        widget.onQueryChanged?.call(_query.trim().isNotEmpty);
+                      },
                     ),
                   ],
                 ),
               ),
             ),
 
-          // Category + Sort summary row
-          SizedBox(
-            height: 42,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              scrollDirection: Axis.horizontal,
-              itemCount: state.categories.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (_, i) {
-                final cat = state.categories[i];
-                final active = _selectedCategory == cat;
-                return ChoiceChip(
-                  label: Text(cat),
-                  selected: active,
-                  selectedColor: tokens.buyActionColor,
-                  labelStyle: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: active
-                        ? tokens.buyActionForeground
-                        : tokens.textPrimary,
-                  ),
-                  onSelected: (_) => setState(() => _selectedCategory = cat),
-                );
-              },
+          // Category chips row (hidden while typing in the search box)
+          if (_query.trim().isEmpty) ...[
+            SizedBox(
+              height: 42,
+              child: ListView.separated(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                scrollDirection: Axis.horizontal,
+                itemCount: state.categories.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (_, i) {
+                  final cat = state.categories[i];
+                  final active = _selectedCategory == cat;
+                  return ChoiceChip(
+                    label: Text(cat),
+                    selected: active,
+                    selectedColor: tokens.buyActionColor,
+                    labelStyle: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: active
+                          ? tokens.buyActionForeground
+                          : tokens.textPrimary,
+                    ),
+                    onSelected: (_) => setState(() => _selectedCategory = cat),
+                  );
+                },
+              ),
             ),
-          ),
-          const SizedBox(height: 6),
+            const SizedBox(height: 6),
+          ],
 
           Expanded(
             child: results.isEmpty
@@ -786,15 +823,18 @@ class _SearchScreenState extends State<SearchScreen> {
                         ),
                         const SizedBox(height: 6),
                         TextButton(
-                          onPressed: () => setState(() {
-                            _query = '';
-                            _searchCtrl.clear();
-                            _selectedCategory = 'All';
-                            _priceRange = const RangeValues(0, 1000);
-                            _minRating = 0;
-                            _inStockOnly = false;
-                            _visualSearchSummary = null;
-                          }),
+                          onPressed: () {
+                            setState(() {
+                              _query = '';
+                              _searchCtrl.clear();
+                              _selectedCategory = 'All';
+                              _priceRange = const RangeValues(0, 1000);
+                              _minRating = 0;
+                              _inStockOnly = false;
+                              _visualSearchSummary = null;
+                            });
+                            widget.onQueryChanged?.call(false);
+                          },
                           child: const Text('Clear all filters'),
                         ),
                       ],
