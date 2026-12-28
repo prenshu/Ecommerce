@@ -711,14 +711,15 @@ void main() {
   );
 
   testWidgets(
-    'App formats prices only in INR with Indian commas and hides currency picker',
+    'App formats prices only in native INR with Indian commas and hides currency picker',
     (tester) async {
       final state = AppState(enableFirebase: false);
       expect(state.formatPrice(0), '₹0');
-      expect(state.formatPrice(100), '₹8,400');
-      expect(state.formatPrice(1785.7024), '₹1,49,999');
+      expect(state.formatPrice(499), '₹499');
+      expect(state.formatPrice(8400), '₹8,400');
+      expect(state.formatPrice(149999), '₹1,49,999');
 
-      // Even if a legacy user profile has USD stored, formatPrice stays INR
+      // Even if a legacy user profile has USD stored, formatPrice stays native INR
       await state.updateUserProfile(
         const AppUser(
           uid: 'u-in',
@@ -728,7 +729,7 @@ void main() {
           currency: 'USD',
         ),
       );
-      expect(state.formatPrice(10), '₹840');
+      expect(state.formatPrice(499), '₹499');
 
       await tester.pumpWidget(
         ChangeNotifierProvider.value(

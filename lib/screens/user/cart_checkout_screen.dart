@@ -146,10 +146,12 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
     final pointsPreview = _useRewardPoints
         ? state.previewPointsRedemption(afterPromo)
         : (pointsToUse: 0, discountUsd: 0.0);
-    final baseShip = subtotal >= state.freeShippingThreshold ? 0.0 : 6.99;
+    final baseShip = subtotal >= state.freeShippingThreshold
+        ? 0.0
+        : AppState.standardShippingFee;
     final shipping = state.cart.isEmpty
         ? 0.0
-        : (_expressDelivery ? 9.99 : baseShip);
+        : (_expressDelivery ? AppState.expressShippingFee : baseShip);
     final taxable =
         (afterPromo - pointsPreview.discountUsd).clamp(0.0, double.infinity);
     final tax = taxable * state.taxRate;
@@ -236,7 +238,7 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
           'ETA: ${order.estimatedDelivery}'
           '${order.pointsRedeemed > 0 ? '\nRewards redeemed: ${order.pointsRedeemed} pts (-${state.formatPrice(order.pointsDiscount)})' : ''}'
           '${order.walletUsed > 0 ? '\nWallet used: -${state.formatPrice(order.walletUsed)}' : ''}'
-          '\nEarn +${order.total.floor()} SnapMart pts upon delivery!'
+          '\nEarn +${(order.total / 100).floor()} SnapMart pts upon delivery!'
           '${(state.currentUser?.emailReceipts ?? false) ? '\nReceipt emailed to ${state.currentUser!.email}' : ''}',
           textAlign: TextAlign.center,
         ),
@@ -269,10 +271,12 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
     final pointsPreview = _useRewardPoints
         ? state.previewPointsRedemption(afterPromo)
         : (pointsToUse: 0, discountUsd: 0.0);
-    final baseShip = subtotal >= state.freeShippingThreshold ? 0.0 : 6.99;
+    final baseShip = subtotal >= state.freeShippingThreshold
+        ? 0.0
+        : AppState.standardShippingFee;
     final shipping = state.cart.isEmpty
         ? 0.0
-        : (_expressDelivery ? 9.99 : baseShip);
+        : (_expressDelivery ? AppState.expressShippingFee : baseShip);
     final taxable =
         (afterPromo - pointsPreview.discountUsd).clamp(0.0, double.infinity);
     final tax = taxable * state.taxRate;
@@ -812,14 +816,14 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
                   subtitle: Text(
                     state.cartSubtotal >= state.freeShippingThreshold
                         ? 'FREE on this order'
-                        : state.formatPrice(6.99),
+                        : state.formatPrice(AppState.standardShippingFee),
                   ),
                 ),
                 RadioListTile<bool>(
                   value: true,
                   title: const Text('Hyper-Express Courier (25 mins)'),
                   subtitle: Text(
-                    '${state.formatPrice(9.99)} • Live rider tracking',
+                    '${state.formatPrice(AppState.expressShippingFee)} • Live rider tracking',
                   ),
                 ),
               ],

@@ -383,8 +383,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                 controller: shipCtrl,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
-                  labelText: 'Free Shipping Threshold (USD base)',
-                  helperText: 'Auto-converted to ₹ using ×84',
+                  labelText: 'Free Shipping Threshold (₹)',
                 ),
                 validator: (v) =>
                     Validators.positivePrice(v, label: 'Threshold'),
@@ -995,7 +994,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Worth ${state.formatPrice(user.rewardPoints * AppState.rewardPointValueUsd)} • Earn 1 pt per ₹84 on delivered orders',
+                          'Worth ${state.formatPrice(user.rewardPoints * AppState.rewardPointValueInr)} • Earn 1 pt per ₹100 on delivered orders',
                           style: TextStyle(
                             fontSize: 12,
                             color: tokens.textMuted,
@@ -1213,6 +1212,53 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => _openCsvExport(context, state),
                   ),
+                  if (!state.isNativeInrMigrated) ...[
+                    const Divider(height: 12),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(
+                        Icons.currency_rupee_rounded,
+                        color: Color(0xFF10B981),
+                      ),
+                      title: const Text('Convert Legacy USD → INR (×84)'),
+                      subtitle: const Text(
+                        'One-time tool to multiply existing Firestore prices to ₹',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () async {
+                        final confirm = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('Convert Existing Data to INR?'),
+                            content: const Text(
+                              'This multiplies existing products, promos, orders, wallet balances & shipping threshold by 84 once, and marks your store as native INR.',
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(ctx, false),
+                                child: const Text('Cancel'),
+                              ),
+                              ElevatedButton(
+                                onPressed: () => Navigator.pop(ctx, true),
+                                child: const Text('Convert Now'),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (confirm != true || !context.mounted) return;
+                        final messenger = ScaffoldMessenger.of(context);
+                        final err = await state.migrateLegacyUsdToInr();
+                        messenger.showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              err ??
+                                  'All store prices converted to native INR (₹)!',
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
                 ],
               ),
             ),

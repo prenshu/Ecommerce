@@ -50,8 +50,8 @@ class Catalog50 {
         category: 'Tech & Gaming',
         description:
             'Studio-grade spatial audio wireless headphones with 45dB hybrid active noise cancellation, titanium drivers, and 40-hour battery life.',
-        price: 249.00,
-        originalPrice: 319.00,
+        price: 20899.0,
+        originalPrice: 26799.0,
         imageUrl:
             'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=900&q=80',
         variants: ['Matte Obsidian', 'Cyber Silver', 'Neon Lime'],
@@ -69,8 +69,8 @@ class Catalog50 {
         category: 'Tech & Gaming',
         description:
             'Hot-swappable gasket-mounted mechanical keyboard with lubricated linear switches, double-shot PBT keycaps, and RGB underglow.',
-        price: 159.00,
-        originalPrice: 199.00,
+        price: 13399.0,
+        originalPrice: 16699.0,
         imageUrl:
             'https://images.unsplash.com/photo-1587829741301-dc798b83add3?auto=format&fit=crop&w=900&q=80',
         variants: ['Carbon Black', 'Vapor White'],
@@ -88,8 +88,8 @@ class Catalog50 {
         category: 'Tech & Gaming',
         description:
             'Sapphire-glass AMOLED smartwatch featuring dual-band GPS, 10-day battery, heart-rate & sleep tracking, and anodized aluminum body.',
-        price: 279.00,
-        originalPrice: 329.00,
+        price: 23399.0,
+        originalPrice: 27599.0,
         imageUrl:
             'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=900&q=80',
         variants: ['41mm Silver', '45mm Graphite'],
@@ -106,8 +106,8 @@ class Catalog50 {
         category: 'Tech & Gaming',
         description:
             '49-gram magnesium-alloy wireless gaming mouse with 26,000 DPI optical sensor, 4000Hz polling dongle, and PTFE skates.',
-        price: 119.00,
-        originalPrice: 145.00,
+        price: 9999.0,
+        originalPrice: 12199.0,
         imageUrl:
             'https://images.unsplash.com/photo-1527814050087-3793815479db?auto=format&fit=crop&w=900&q=80',
         variants: ['Stealth Black', 'Arctic White'],
@@ -124,8 +124,8 @@ class Catalog50 {
         category: 'Tech & Gaming',
         description:
             'Adaptive noise-cancelling wireless earbuds with lossless Bluetooth codec, Qi2 MagSafe charging case, and IPX5 sweat resistance.',
-        price: 149.00,
-        originalPrice: 179.00,
+        price: 12499.0,
+        originalPrice: 14999.0,
         imageUrl:
             'https://images.unsplash.com/photo-1590658268037-6bf12165a8df?auto=format&fit=crop&w=900&q=80',
         variants: ['Pearl White', 'Midnight Matte'],
@@ -142,8 +142,8 @@ class Catalog50 {
         category: 'Tech & Gaming',
         description:
             'Factory-calibrated 27-inch 4K IPS display with 99% DCI-P3 coverage, 144Hz refresh rate, and single-cable 96W USB-C power delivery.',
-        price: 549.00,
-        originalPrice: 649.00,
+        price: 46099.0,
+        originalPrice: 54499.0,
         imageUrl:
             'https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?auto=format&fit=crop&w=900&q=80',
         variants: ['27" 4K USB-C', '32" 4K Pro'],
@@ -160,8 +160,8 @@ class Catalog50 {
         category: 'Tech & Gaming',
         description:
             'Pocket-sized 4-port Gallium Nitride power adapter capable of fast-charging a laptop, tablet, and smartphone simultaneously.',
-        price: 54.00,
-        originalPrice: 69.00,
+        price: 4499.0,
+        originalPrice: 5799.0,
         imageUrl:
             'https://images.unsplash.com/photo-1583863788434-e58a36330cf0?auto=format&fit=crop&w=900&q=80',
         variants: ['100W Charcoal', '140W Silver'],
@@ -178,8 +178,8 @@ class Catalog50 {
         category: 'Tech & Gaming',
         description:
             '360-degree omnidirectional Bluetooth speaker with passive dual bass radiators, waterproof IP67 weave, and 24-hour playback.',
-        price: 129.00,
-        originalPrice: 159.00,
+        price: 10799.0,
+        originalPrice: 13399.0,
         imageUrl:
             'https://images.unsplash.com/photo-1608043152269-423dbba4e7e1?auto=format&fit=crop&w=900&q=80',
         variants: ['Slate Gray', 'Forest Moss'],
@@ -196,8 +196,8 @@ class Catalog50 {
         category: 'Tech & Gaming',
         description:
             'Precision CNC-machined foldable magnetic desk stand with 360-degree swivel hinge for tablets and portable monitors.',
-        price: 49.00,
-        originalPrice: 65.00,
+        price: 4099.0,
+        originalPrice: 5499.0,
         imageUrl:
             'https://images.unsplash.com/photo-1544244015-0df4b3ffc6b0?auto=format&fit=crop&w=900&q=80',
         variants: ['Space Gray', 'Silver'],
@@ -214,8 +214,8 @@ class Catalog50 {
         category: 'Tech & Gaming',
         description:
             'Low-latency tri-mode wireless gamepad with Hall-effect anti-drift thumbsticks, rear remappable paddles, and haptic triggers.',
-        price: 89.00,
-        originalPrice: 109.00,
+        price: 7499.0,
+        originalPrice: 9199.0,
         imageUrl:
             'https://images.unsplash.com/photo-1592840496694-26d035b52b48?auto=format&fit=crop&w=900&q=80',
         variants: ['Obsidian', 'Cobalt Blue'],
@@ -234,8 +234,8 @@ class Catalog50 {
         category: 'Fashion',
         description:
             'Breathable zero-seam engineered knit sneakers with dual-density rebound cushioning for all-day urban movement.',
-        price: 138.00,
-        originalPrice: 175.00,
+        price: 11599.0,
+        originalPrice: 14699.0,
         imageUrl:
             'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=900&q=80',
         variants: ['Crimson Pulse (US 9)', 'Chalk Cream (US 10)', 'Onyx (US 11)'],
@@ -253,8 +253,8 @@ class Catalog50 {
         category: 'Fashion',
         description:
             'Ultra-soft ethically sourced extra-fine merino sweater with relaxed dropped shoulders and ribbed cuffs.',
-        price: 112.00,
-        originalPrice: 140.00,
+        price: 9399.0,
+        originalPrice: 11799.0,
         imageUrl:
             'https://images.unsplash.com/photo-1556905055-8f358a7a47b2?auto=format&fit=crop&w=900&q=80',
         variants: ['Oatmeal (S)', 'Oatmeal (M)', 'Obsidian (L)'],
@@ -271,8 +271,8 @@ class Catalog50 {
         category: 'Fashion',
         description:
             '13oz organic Japanese cotton selvedge denim jacket finished with brushed gunmetal hardware and deep inner pockets.',
-        price: 165.00,
-        originalPrice: 210.00,
+        price: 13899.0,
+        originalPrice: 17599.0,
         imageUrl:
             'https://images.unsplash.com/photo-1551537482-f2075a1d41f2?auto=format&fit=crop&w=900&q=80',
         variants: ['Indigo Wash (M)', 'Indigo Wash (L)', 'Washed Black (M)'],
@@ -289,8 +289,8 @@ class Catalog50 {
         category: 'Fashion',
         description:
             'Weatherproof 22L ballistic-nylon daily backpack with suspended 16-inch laptop sleeve, luggage pass-through, and hidden passport pocket.',
-        price: 124.00,
-        originalPrice: 155.00,
+        price: 10399.0,
+        originalPrice: 12999.0,
         imageUrl:
             'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?auto=format&fit=crop&w=900&q=80',
         variants: ['Matte Black', 'Olive Slate'],
@@ -307,8 +307,8 @@ class Catalog50 {
         category: 'Fashion',
         description:
             'Hand-finished Italian cellulose acetate frames paired with CR-39 UV400 polarized anti-glare lenses.',
-        price: 94.00,
-        originalPrice: 120.00,
+        price: 7899.0,
+        originalPrice: 10099.0,
         imageUrl:
             'https://images.unsplash.com/photo-1511499767150-a48a237f0083?auto=format&fit=crop&w=900&q=80',
         variants: ['Warm Tortoise', 'Jet Black'],
@@ -325,8 +325,8 @@ class Catalog50 {
         category: 'Fashion',
         description:
             '480gsm organic French terry boxy hoodie with double-lined hood, garment-dyed finish, and pre-shrunk structure.',
-        price: 88.00,
-        originalPrice: 110.00,
+        price: 7399.0,
+        originalPrice: 9199.0,
         imageUrl:
             'https://images.unsplash.com/photo-1556821840-3a63f95609a7?auto=format&fit=crop&w=900&q=80',
         variants: ['Sandstone (M)', 'Charcoal (L)', 'Sage (S)'],
@@ -343,8 +343,8 @@ class Catalog50 {
         category: 'Fashion',
         description:
             'Breathable European flax linen button-up overshirt ideal for warm days and effortless smart-casual layering.',
-        price: 79.00,
-        originalPrice: 98.00,
+        price: 6599.0,
+        originalPrice: 8199.0,
         imageUrl:
             'https://images.unsplash.com/photo-1596755094514-f87e34085b2c?auto=format&fit=crop&w=900&q=80',
         variants: ['Warm Ivory (M)', 'Terracotta (L)'],
@@ -361,8 +361,8 @@ class Catalog50 {
         category: 'Fashion',
         description:
             'Structured vegetable-tanned leather crossbody bag with brushed brass clasp and adjustable strap.',
-        price: 178.00,
-        originalPrice: 225.00,
+        price: 14999.0,
+        originalPrice: 18899.0,
         imageUrl:
             'https://images.unsplash.com/photo-1548036328-c9fa89d128fa?auto=format&fit=crop&w=900&q=80',
         variants: ['Cognac Tan', 'Espresso Black'],
@@ -379,8 +379,8 @@ class Catalog50 {
         category: 'Fashion',
         description:
             'Itch-free 100% Australian merino wool fisherman beanie engineered for breathable warmth without bulk.',
-        price: 36.00,
-        originalPrice: 45.00,
+        price: 2999.0,
+        originalPrice: 3799.0,
         imageUrl:
             'https://images.unsplash.com/photo-1576871337622-98d48d1cf531?auto=format&fit=crop&w=900&q=80',
         variants: ['Rust Clay', 'Midnight Navy', 'Oat'],
@@ -399,8 +399,8 @@ class Catalog50 {
         category: 'Beauty & Care',
         description:
             'Lightweight barrier-repair facial serum infused with plant ceramides, 5% niacinamide, and desert clay minerals.',
-        price: 48.00,
-        originalPrice: 58.00,
+        price: 3999.0,
+        originalPrice: 4899.0,
         imageUrl:
             'https://images.unsplash.com/photo-1620916566398-39f1143ab7be?auto=format&fit=crop&w=900&q=80',
         variants: ['30ml Dropper', '50ml Refill'],
@@ -418,8 +418,8 @@ class Catalog50 {
         category: 'Beauty & Care',
         description:
             'Zero-white-cast sheer zinc sunscreen enriched with squalane and centella asiatica for a satin everyday finish.',
-        price: 34.00,
-        originalPrice: 42.00,
+        price: 2899.0,
+        originalPrice: 3499.0,
         imageUrl:
             'https://images.unsplash.com/photo-1556228720-195a672e8a03?auto=format&fit=crop&w=900&q=80',
         variants: ['50ml Tube', '100ml Value'],
@@ -436,8 +436,8 @@ class Catalog50 {
         category: 'Beauty & Care',
         description:
             'Small-batch genderless Eau de Parfum blending warm Australian sandalwood, Calabrian bergamot, and white cedar.',
-        price: 96.00,
-        originalPrice: 120.00,
+        price: 8099.0,
+        originalPrice: 10099.0,
         imageUrl:
             'https://images.unsplash.com/photo-1541643600914-78b084683601?auto=format&fit=crop&w=900&q=80',
         variants: ['50ml Glass', '100ml Glass'],
@@ -454,8 +454,8 @@ class Catalog50 {
         category: 'Beauty & Care',
         description:
             'Deeply restorative overnight moisture balm with cold-pressed rosehip oil, bio-peptides, and hyaluronic acid.',
-        price: 52.00,
-        originalPrice: 64.00,
+        price: 4399.0,
+        originalPrice: 5399.0,
         imageUrl:
             'https://images.unsplash.com/photo-1570194065650-d99fb4b8ccb0?auto=format&fit=crop&w=900&q=80',
         variants: ['50ml Jar'],
@@ -472,8 +472,8 @@ class Catalog50 {
         category: 'Beauty & Care',
         description:
             'pH-balanced gel-to-foam facial wash with Japanese hinoki cypress extract and micro-charcoal to purify pores gently.',
-        price: 28.00,
-        originalPrice: 34.00,
+        price: 2399.0,
+        originalPrice: 2899.0,
         imageUrl:
             'https://images.unsplash.com/photo-1556228578-8c89e6adf883?auto=format&fit=crop&w=900&q=80',
         variants: ['150ml Pump', '300ml Refill'],
@@ -490,8 +490,8 @@ class Catalog50 {
         category: 'Beauty & Care',
         description:
             'Buildable hydrating tint infused with shea butter and vegan collagen peptides for a dewy natural flush.',
-        price: 24.00,
-        originalPrice: 30.00,
+        price: 1999.0,
+        originalPrice: 2499.0,
         imageUrl:
             'https://images.unsplash.com/photo-1586495777744-4413f21062fa?auto=format&fit=crop&w=900&q=80',
         variants: ['Terracotta Rose', 'Coral Berry', 'Sheer Fig'],
@@ -508,8 +508,8 @@ class Catalog50 {
         category: 'Beauty & Care',
         description:
             'Lightweight botanical hair treatment combining organic rosemary oil, argan, and plant keratin to boost shine and strength.',
-        price: 38.00,
-        originalPrice: 46.00,
+        price: 3199.0,
+        originalPrice: 3899.0,
         imageUrl:
             'https://images.unsplash.com/photo-1608248597279-f99d160bfcbc?auto=format&fit=crop&w=900&q=80',
         variants: ['60ml Dropper'],
@@ -526,8 +526,8 @@ class Catalog50 {
         category: 'Beauty & Care',
         description:
             'Waterproof IPX7 cordless beard & body trimmer with self-sharpening titanium blades and USB-C 120-minute battery.',
-        price: 68.00,
-        originalPrice: 85.00,
+        price: 5699.0,
+        originalPrice: 7099.0,
         imageUrl:
             'https://images.unsplash.com/photo-1621607512214-68297480165e?auto=format&fit=crop&w=900&q=80',
         variants: ['Matte Graphite'],
@@ -546,8 +546,8 @@ class Catalog50 {
         category: 'Organic & Grocery',
         description:
             'First-harvest Uji ceremonial matcha blended with organic oat milk powder and lion’s mane for calm sustained focus.',
-        price: 29.00,
-        originalPrice: 36.00,
+        price: 2399.0,
+        originalPrice: 2999.0,
         imageUrl:
             'https://images.unsplash.com/photo-1515823064-d6e0c04616a7?auto=format&fit=crop&w=900&q=80',
         variants: ['150g Tin', '300g Pouch'],
@@ -564,8 +564,8 @@ class Catalog50 {
         category: 'Organic & Grocery',
         description:
             'Farm-fresh organic superfood pantry bundle with cold-pressed avocado oil, sprouted chia seeds, and raw wildflower honey.',
-        price: 34.00,
-        originalPrice: 42.00,
+        price: 2899.0,
+        originalPrice: 3499.0,
         imageUrl:
             'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=900&q=80',
         variants: ['Family Pack', 'Single Box'],
@@ -582,8 +582,8 @@ class Catalog50 {
         category: 'Organic & Grocery',
         description:
             'Fair-trade washed Yirgacheffe whole coffee beans with bright tasting notes of jasmine, honeydew, and bergamot.',
-        price: 21.00,
-        originalPrice: 26.00,
+        price: 1749.0,
+        originalPrice: 2199.0,
         imageUrl:
             'https://images.unsplash.com/photo-1559056199-641a0ac8b55e?auto=format&fit=crop&w=900&q=80',
         variants: ['340g Whole Bean', '340g Pour-Over'],
@@ -600,8 +600,8 @@ class Catalog50 {
         category: 'Organic & Grocery',
         description:
             'Unpasteurized monofloral New Zealand Manuka honey independently tested for MGO 514+ potency and purity.',
-        price: 44.00,
-        originalPrice: 54.00,
+        price: 3699.0,
+        originalPrice: 4499.0,
         imageUrl:
             'https://images.unsplash.com/photo-1587049352846-4a222e784d38?auto=format&fit=crop&w=900&q=80',
         variants: ['250g Amber Jar', '500g Jar'],
@@ -618,8 +618,8 @@ class Catalog50 {
         category: 'Organic & Grocery',
         description:
             'Stone-ground California sprouted almonds with a pinch of flaky sea salt—zero palm oil or added sugar.',
-        price: 16.00,
-        originalPrice: 20.00,
+        price: 1349.0,
+        originalPrice: 1699.0,
         imageUrl:
             'https://images.unsplash.com/photo-1590080875515-8a3a8dc5735e?auto=format&fit=crop&w=900&q=80',
         variants: ['Smooth 340g', 'Crunchy 340g'],
@@ -636,8 +636,8 @@ class Catalog50 {
         category: 'Organic & Grocery',
         description:
             'Early-harvest estate extra virgin olive oil bottled in UV-protective dark glass with rich polyphenol notes.',
-        price: 28.00,
-        originalPrice: 35.00,
+        price: 2399.0,
+        originalPrice: 2899.0,
         imageUrl:
             'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?auto=format&fit=crop&w=900&q=80',
         variants: ['500ml Bottle', '1L Tin'],
@@ -654,8 +654,8 @@ class Catalog50 {
         category: 'Organic & Grocery',
         description:
             '22g complete pea & hemp protein with organic spirulina, kale, probiotics, and vanilla bean—smooth and never chalky.',
-        price: 42.00,
-        originalPrice: 52.00,
+        price: 3499.0,
+        originalPrice: 4399.0,
         imageUrl:
             'https://images.unsplash.com/photo-1593095948071-474c5cc2989d?auto=format&fit=crop&w=900&q=80',
         variants: ['Vanilla Bean', 'Cacao Mint'],
@@ -672,8 +672,8 @@ class Catalog50 {
         category: 'Organic & Grocery',
         description:
             'Freshly baked country sourdough loaf paired with organic blueberries, strawberries, and cultured butter.',
-        price: 24.00,
-        originalPrice: 29.00,
+        price: 1999.0,
+        originalPrice: 2399.0,
         imageUrl:
             'https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=900&q=80',
         variants: ['Morning Box'],
@@ -692,8 +692,8 @@ class Catalog50 {
         category: 'Home & Living',
         description:
             'Ergonomic boucle accent chair crafted with FSC-certified solid ash legs and stain-resistant textured upholstery.',
-        price: 389.00,
-        originalPrice: 460.00,
+        price: 32699.0,
+        originalPrice: 38599.0,
         imageUrl:
             'https://images.unsplash.com/photo-1567538096630-e0c55bd6374c?auto=format&fit=crop&w=900&q=80',
         variants: ['Warm Clay', 'Alabaster Boucle'],
@@ -710,8 +710,8 @@ class Catalog50 {
         category: 'Home & Living',
         description:
             'Hand-glazed stoneware pour-over brewer and matching thermal carafe designed for clean café-grade extraction.',
-        price: 64.00,
-        originalPrice: 78.00,
+        price: 5399.0,
+        originalPrice: 6599.0,
         imageUrl:
             'https://images.unsplash.com/photo-1514228742587-6b1558fcca3d?auto=format&fit=crop&w=900&q=80',
         variants: ['Speckled Sand', 'Matte Slate'],
@@ -728,8 +728,8 @@ class Catalog50 {
         category: 'Home & Living',
         description:
             'Dimmable anodized aluminum architectural lamp with 2700K–5000K touch slider and CRI 97+ flicker-free illumination.',
-        price: 92.00,
-        originalPrice: 115.00,
+        price: 7699.0,
+        originalPrice: 9699.0,
         imageUrl:
             'https://images.unsplash.com/photo-1507473885765-e6ed057f782c?auto=format&fit=crop&w=900&q=80',
         variants: ['Matte Black', 'Brushed Brass'],
@@ -746,8 +746,8 @@ class Catalog50 {
         category: 'Home & Living',
         description:
             '300-thread-count GOTS-certified organic long-staple cotton sheets with crisp matte cool-sleep weave.',
-        price: 148.00,
-        originalPrice: 185.00,
+        price: 12399.0,
+        originalPrice: 15499.0,
         imageUrl:
             'https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?auto=format&fit=crop&w=900&q=80',
         variants: ['Queen - Alabaster', 'King - Sage Tint'],
@@ -764,8 +764,8 @@ class Catalog50 {
         category: 'Home & Living',
         description:
             'Enameled heavy-gauge cast iron cocotte with self-basting lid spikes for slow braises, soups, and crusty bread.',
-        price: 168.00,
-        originalPrice: 215.00,
+        price: 14099.0,
+        originalPrice: 18099.0,
         imageUrl:
             'https://images.unsplash.com/photo-1584990347449-a8f49d2036cf?auto=format&fit=crop&w=900&q=80',
         variants: ['Terracotta', 'Forest Green', 'Cream'],
@@ -782,8 +782,8 @@ class Catalog50 {
         category: 'Home & Living',
         description:
             'Lush indoor air-purifying Monstera plant potted in a breathable unglazed clay cylinder with drainage saucer.',
-        price: 58.00,
-        originalPrice: 72.00,
+        price: 4899.0,
+        originalPrice: 5999.0,
         imageUrl:
             'https://images.unsplash.com/photo-1485955900006-10f4d324d411?auto=format&fit=crop&w=900&q=80',
         variants: ['6" Terracotta Pot', '8" White Ceramic'],
@@ -800,8 +800,8 @@ class Catalog50 {
         category: 'Home & Living',
         description:
             'Hand-poured 100% soy & coconut wax candle with crackling wood wick and 55-hour clean burn time.',
-        price: 34.00,
-        originalPrice: 42.00,
+        price: 2899.0,
+        originalPrice: 3499.0,
         imageUrl:
             'https://images.unsplash.com/photo-1602607203588-d6f3d0b5e54e?auto=format&fit=crop&w=900&q=80',
         variants: ['Cedar & Fig', 'Eucalyptus Mint'],
@@ -818,8 +818,8 @@ class Catalog50 {
         category: 'Home & Living',
         description:
             'Whisper-quiet 22dB smart air purifier capturing 99.97% of dust, pollen, and pet dander across rooms up to 450 sq ft.',
-        price: 179.00,
-        originalPrice: 219.00,
+        price: 14999.0,
+        originalPrice: 18399.0,
         imageUrl:
             'https://images.unsplash.com/photo-1585771724684-38269d6639fd?auto=format&fit=crop&w=900&q=80',
         variants: ['Pure White', 'Graphite'],
@@ -838,8 +838,8 @@ class Catalog50 {
         category: 'Indie & Gifts',
         description:
             'Playful point-and-shoot instant film camera with double-exposure mode, self-timer, and vibrant matte shell.',
-        price: 119.00,
-        originalPrice: 149.00,
+        price: 9999.0,
+        originalPrice: 12499.0,
         imageUrl:
             'https://images.unsplash.com/photo-1526170375885-4d8ecf77b99f?auto=format&fit=crop&w=900&q=80',
         variants: ['Cobalt Blue', 'Coral Pop', 'Lavender'],
@@ -857,8 +857,8 @@ class Catalog50 {
         category: 'Indie & Gifts',
         description:
             'Modern analog record player with Audio-Technica diamond stylus, weighted platter, and Bluetooth 5.3 output.',
-        price: 219.00,
-        originalPrice: 269.00,
+        price: 18399.0,
+        originalPrice: 22599.0,
         imageUrl:
             'https://images.unsplash.com/photo-1539375665275-f9de415ef9ac?auto=format&fit=crop&w=900&q=80',
         variants: ['Walnut & Black', 'Pastel Cream'],
@@ -875,8 +875,8 @@ class Catalog50 {
         category: 'Indie & Gifts',
         description:
             'Lay-flat 160gsm fountain-friendly notebook paired with an anodized aluminum fine-nib pen and ink cartridges.',
-        price: 42.00,
-        originalPrice: 54.00,
+        price: 3499.0,
+        originalPrice: 4499.0,
         imageUrl:
             'https://images.unsplash.com/photo-1517842645767-c639042777db?auto=format&fit=crop&w=900&q=80',
         variants: ['Cobalt & Cream', 'Terracotta'],
@@ -893,8 +893,8 @@ class Catalog50 {
         category: 'Indie & Gifts',
         description:
             'Double-wall vacuum stainless bottle keeping water icy for 36 hours with leakproof flip-straw lid.',
-        price: 32.00,
-        originalPrice: 40.00,
+        price: 2699.0,
+        originalPrice: 3399.0,
         imageUrl:
             'https://images.unsplash.com/photo-1602143407151-7111542de6e8?auto=format&fit=crop&w=900&q=80',
         variants: ['Electric Lime', 'Coral', 'Mint'],
@@ -911,8 +911,8 @@ class Catalog50 {
         category: 'Indie & Gifts',
         description:
             'Museum-grade matte linen-finish jigsaw puzzle featuring vibrant geometric art by independent illustrators.',
-        price: 28.00,
-        originalPrice: 35.00,
+        price: 2399.0,
+        originalPrice: 2899.0,
         imageUrl:
             'https://images.unsplash.com/photo-1611996575749-79a3a250f948?auto=format&fit=crop&w=900&q=80',
         variants: ['Sunset Geometry', 'Botanical Garden'],
@@ -929,8 +929,8 @@ class Catalog50 {
         category: 'Indie & Gifts',
         description:
             'Gift-boxed traditional bamboo chasen whisk, ceramic whisk holder, scoop, and glazed matcha bowl.',
-        price: 54.00,
-        originalPrice: 68.00,
+        price: 4499.0,
+        originalPrice: 5699.0,
         imageUrl:
             'https://images.unsplash.com/photo-1582793988951-9aed5509eb97?auto=format&fit=crop&w=900&q=80',
         variants: ['Jade Glaze', 'Sandstone'],
@@ -947,8 +947,8 @@ class Catalog50 {
         category: 'Indie & Gifts',
         description:
             'Crisp 3.5-inch IPS retro-inspired handheld gaming console with 3000mAh battery, stereo speakers, and USB-C.',
-        price: 74.00,
-        originalPrice: 92.00,
+        price: 6199.0,
+        originalPrice: 7699.0,
         imageUrl:
             'https://images.unsplash.com/photo-1531525645387-7f14be1bdbbd?auto=format&fit=crop&w=900&q=80',
         variants: ['Translucent Purple', 'Classic Gray'],

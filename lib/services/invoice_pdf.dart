@@ -27,8 +27,8 @@ final NumberFormat _pdfInrFormat = NumberFormat.currency(
   decimalDigits: 2,
 );
 
-String _formatPdfAmount(double usdAmount, String currency) {
-  return _pdfInrFormat.format(usdAmount * 84.0);
+String _formatPdfAmount(double inrAmount, String currency) {
+  return _pdfInrFormat.format(inrAmount);
 }
 
 /// Generates a properly formatted, itemized SnapMart PDF invoice/receipt.

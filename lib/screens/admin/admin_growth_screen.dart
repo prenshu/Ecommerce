@@ -176,7 +176,7 @@ class _PromosTab extends StatelessWidget {
                         },
                       ),
                       ChoiceChip(
-                        label: const Text('Fixed Amount (USD base)'),
+                        label: const Text('Fixed Amount (₹)'),
                         selected: type == PromoDiscountType.fixed,
                         onSelected: (_) {
                           setModalState(() => type = PromoDiscountType.fixed);
@@ -199,10 +199,10 @@ class _PromosTab extends StatelessWidget {
                           decoration: InputDecoration(
                             labelText: type == PromoDiscountType.percent
                                 ? 'Discount (%)'
-                                : 'Discount (USD base)',
+                                : 'Discount (₹)',
                             helperText: type == PromoDiscountType.percent
                                 ? 'Max 100%'
-                                : 'Auto-converted to ₹ (×84)',
+                                : null,
                           ),
                           validator: (v) {
                             final base = Validators.positivePrice(
@@ -226,8 +226,7 @@ class _PromosTab extends StatelessWidget {
                           controller: minOrderCtrl,
                           keyboardType: TextInputType.number,
                           decoration: const InputDecoration(
-                            labelText: 'Min Order (USD base)',
-                            helperText: 'Shown in ₹ (×84)',
+                            labelText: 'Min Order (₹)',
                           ),
                           validator: (v) => Validators.nonNegativeInt(
                             v,

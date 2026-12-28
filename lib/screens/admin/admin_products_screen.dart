@@ -362,8 +362,7 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                             decimal: true,
                           ),
                           decoration: const InputDecoration(
-                            labelText: 'Price (USD base)',
-                            helperText: 'Displayed in ₹ (×84)',
+                            labelText: 'Price (₹)',
                           ),
                           validator: (v) =>
                               Validators.positivePrice(v, label: 'Price'),

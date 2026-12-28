@@ -62,7 +62,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   String _query = '';
   String _selectedCategory = 'All';
-  RangeValues _priceRange = const RangeValues(0, 1000);
+  RangeValues _priceRange = const RangeValues(0, 100000);
   double _minRating = 0;
   bool _inStockOnly = false;
   ProductSortOption _sort = ProductSortOption.relevance;
@@ -426,7 +426,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     onPressed: () {
                       setState(() {
                         _selectedCategory = 'All';
-                        _priceRange = const RangeValues(0, 1000);
+                        _priceRange = const RangeValues(0, 100000);
                         _minRating = 0;
                         _inStockOnly = false;
                         _sort = ProductSortOption.relevance;
@@ -466,12 +466,12 @@ class _SearchScreenState extends State<SearchScreen> {
               ),
               RangeSlider(
                 values: RangeValues(
-                  _priceRange.start.clamp(0, 1000),
-                  _priceRange.end.clamp(0, 1000),
+                  _priceRange.start.clamp(0, 100000),
+                  _priceRange.end.clamp(0, 100000),
                 ),
                 min: 0,
-                max: 1000,
-                divisions: 25,
+                max: 100000,
+                divisions: 50,
                 onChanged: (v) {
                   setModalState(() => _priceRange = v);
                   setState(() {});
@@ -828,7 +828,7 @@ class _SearchScreenState extends State<SearchScreen> {
                               _query = '';
                               _searchCtrl.clear();
                               _selectedCategory = 'All';
-                              _priceRange = const RangeValues(0, 1000);
+                              _priceRange = const RangeValues(0, 100000);
                               _minRating = 0;
                               _inStockOnly = false;
                               _visualSearchSummary = null;

@@ -58,8 +58,9 @@ class AppState extends ChangeNotifier {
   GlassLevel _glassLevel = GlassLevel.liquid;
   String _storeName = 'SnapMart';
   double _taxRate = 0.08;
-  double _freeShippingThreshold = 75.0;
+  double _freeShippingThreshold = 999.0;
   int _lowStockThreshold = 10;
+  bool _isNativeInrMigrated = false;
   String _androidDownloadUrl = '';
   String _adminInviteCode = defaultAdminInviteCode;
   List<String> _customCategories = const [
@@ -131,8 +132,9 @@ function doPost(e) {
   bool _liveAgentJoined = false;
   final List<String> _compareIds = [];
 
-  static const double rewardPointValueUsd = 0.05; // 100 pts = $5.00 (₹420)
-  static const double inrRate = 84.0;
+  static const double standardShippingFee = 49.0;
+  static const double expressShippingFee = 99.0;
+  static const double rewardPointValueInr = 1.0; // 1 pt = ₹1
   static final NumberFormat _inrFormat = NumberFormat.currency(
     locale: 'en_IN',
     symbol: '₹',
@@ -150,6 +152,7 @@ function doPost(e) {
   double get taxRate => _taxRate;
   double get freeShippingThreshold => _freeShippingThreshold;
   int get lowStockThreshold => _lowStockThreshold;
+  bool get isNativeInrMigrated => _isNativeInrMigrated;
   String get androidDownloadUrl => _androidDownloadUrl;
   String get adminInviteCode => _adminInviteCode;
   AppUser? get currentUser => _currentUser;
@@ -411,10 +414,10 @@ function doPost(e) {
     if (pts <= 0 || subtotalAfterPromo <= 0) {
       return (pointsToUse: 0, discountUsd: 0.0);
     }
-    final maxDiscountUsd = subtotalAfterPromo * 0.50;
-    final maxPointsByCap = (maxDiscountUsd / rewardPointValueUsd).floor();
+    final maxDiscount = subtotalAfterPromo * 0.50;
+    final maxPointsByCap = (maxDiscount / rewardPointValueInr).floor();
     final used = pts < maxPointsByCap ? pts : maxPointsByCap;
-    final discount = double.parse((used * rewardPointValueUsd).toStringAsFixed(2));
+    final discount = double.parse((used * rewardPointValueInr).toStringAsFixed(2));
     return (pointsToUse: used, discountUsd: discount);
   }
 
@@ -446,9 +449,8 @@ function doPost(e) {
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
   }
 
-  String formatPrice(double usdAmount) {
-    final inr = (usdAmount * inrRate).round();
-    return _inrFormat.format(inr);
+  String formatPrice(double inrAmount) {
+    return _inrFormat.format(inrAmount.round());
   }
 
   Future<void> _init() async {
@@ -528,7 +530,7 @@ function doPost(e) {
       _storeName = savedStore;
     }
     _taxRate = _prefs?.getDouble('tax_rate') ?? 0.08;
-    _freeShippingThreshold = _prefs?.getDouble('free_shipping') ?? 75.0;
+    _freeShippingThreshold = _prefs?.getDouble('free_shipping') ?? 999.0;
     _androidDownloadUrl = _prefs?.getString('android_download_url') ?? '';
     final hasSavedWebhook = _prefs?.containsKey('email_otp_webhook') ?? false;
     final savedWebhook = _prefs?.getString('email_otp_webhook') ?? '';
@@ -637,6 +639,7 @@ function doPost(e) {
             _lowStockThreshold =
                 (data['lowStockThreshold'] as num?)?.toInt() ??
                 _lowStockThreshold;
+            _isNativeInrMigrated = data['currencyUnit'] == 'INR';
             if (data.containsKey('androidDownloadUrl')) {
               _androidDownloadUrl = (data['androidDownloadUrl'] ?? '')
                   .toString()
@@ -872,7 +875,7 @@ function doPost(e) {
   }) async {
     _storeName = storeName.trim();
     _taxRate = taxRate.clamp(0.0, 0.30);
-    _freeShippingThreshold = freeShippingThreshold.clamp(0.0, 1000.0);
+    _freeShippingThreshold = freeShippingThreshold.clamp(0.0, 50000.0);
     if (lowStockThreshold != null) {
       _lowStockThreshold = lowStockThreshold.clamp(1, 200);
     }
@@ -898,6 +901,7 @@ function doPost(e) {
             'taxRate': _taxRate,
             'freeShippingThreshold': _freeShippingThreshold,
             'lowStockThreshold': _lowStockThreshold,
+            'currencyUnit': 'INR',
             'androidDownloadUrl': _androidDownloadUrl,
             'customCategories': _customCategories,
             'customDeliveryTags': _customDeliveryTags,
@@ -957,6 +961,123 @@ function doPost(e) {
     }
     notifyListeners();
     return syncError;
+  }
+
+  Future<String?> migrateLegacyUsdToInr({double factor = 84.0}) async {
+    if (_currentUser?.isAdmin != true) {
+      return 'Only admins can run currency migration.';
+    }
+    if (_isNativeInrMigrated) {
+      return 'Store is already migrated to native INR.';
+    }
+    double r(double v) => (v * factor).roundToDouble();
+
+    // Update local products
+    for (int i = 0; i < _products.length; i++) {
+      final p = _products[i];
+      final updated = p.copyWith(
+        price: r(p.price),
+        originalPrice: p.originalPrice != null ? r(p.originalPrice!) : null,
+      );
+      _products[i] = updated;
+      _productsById[updated.id] = updated;
+    }
+    // Update local promos
+    for (int i = 0; i < _promos.length; i++) {
+      final promo = _promos[i];
+      _promos[i] = promo.copyWith(
+        value: promo.discountType == PromoDiscountType.fixed
+            ? r(promo.value)
+            : promo.value,
+        minOrderAmount: r(promo.minOrderAmount),
+      );
+    }
+    // Update store threshold
+    _freeShippingThreshold = r(_freeShippingThreshold);
+    _isNativeInrMigrated = true;
+
+    if (_firebaseReady) {
+      try {
+        final db = FirebaseFirestore.instance;
+        final batch = db.batch();
+        for (final p in _products) {
+          batch.set(db.collection('products').doc(p.id), {
+            'price': p.price,
+            if (p.originalPrice != null) 'originalPrice': p.originalPrice,
+          }, SetOptions(merge: true));
+        }
+        for (final promo in _promos) {
+          batch.set(db.collection('promos').doc(promo.id), {
+            'value': promo.value,
+            'minOrderAmount': promo.minOrderAmount,
+          }, SetOptions(merge: true));
+        }
+        final ordersSnap = await db.collection('orders').get();
+        for (final doc in ordersSnap.docs) {
+          final o = OrderModel.fromMap({...doc.data(), 'id': doc.id});
+          final newItems = o.items
+              .map(
+                (it) => CartItem(
+                  product: it.product.copyWith(
+                    price: r(it.product.price),
+                    originalPrice: it.product.originalPrice != null
+                        ? r(it.product.originalPrice!)
+                        : null,
+                  ),
+                  quantity: it.quantity,
+                  selectedVariant: it.selectedVariant,
+                ),
+              )
+              .toList();
+          batch.set(doc.reference, {
+            'items': newItems.map((e) => e.toMap()).toList(),
+            'subtotal': r(o.subtotal),
+            'discount': r(o.discount),
+            'shippingFee': r(o.shippingFee),
+            'tax': r(o.tax),
+            'total': r(o.total),
+            'pointsDiscount': r(o.pointsDiscount),
+            'walletUsed': r(o.walletUsed),
+            if (o.returnRequest != null)
+              'returnRequest': {
+                ...o.returnRequest!.toMap(),
+                'refundAmount': r(o.returnRequest!.refundAmount),
+              },
+          }, SetOptions(merge: true));
+        }
+        final usersSnap = await db.collection('users').get();
+        for (final doc in usersSnap.docs) {
+          final u = AppUser.fromMap({...doc.data(), 'uid': doc.id});
+          if (u.walletBalance <= 0 && u.walletTransactions.isEmpty) continue;
+          final migratedTx = u.walletTransactions
+              .map(
+                (t) => WalletTransaction(
+                  id: t.id,
+                  type: t.type,
+                  amount: r(t.amount),
+                  title: t.title,
+                  createdAt: t.createdAt,
+                  orderId: t.orderId,
+                ).toMap(),
+              )
+              .toList();
+          batch.set(doc.reference, {
+            'walletBalance': r(u.walletBalance),
+            'walletTransactions': migratedTx,
+          }, SetOptions(merge: true));
+        }
+        batch.set(db.collection('app_config').doc('store'), {
+          'freeShippingThreshold': _freeShippingThreshold,
+          'currencyUnit': 'INR',
+        }, SetOptions(merge: true));
+        await batch.commit();
+      } catch (e) {
+        return 'Migration failed: $e';
+      }
+    }
+    await _prefs?.setDouble('free_shipping', _freeShippingThreshold);
+    notifyListeners();
+    return null;
   }
 
   Future<void> updateAdminInviteCode(String newCode) async {
@@ -1645,8 +1766,9 @@ function doPost(e) {
       }
     }
 
-    final baseShipping = subtotal >= _freeShippingThreshold ? 0.0 : 6.99;
-    final shipping = expressDelivery ? 9.99 : baseShipping;
+    final baseShipping =
+        subtotal >= _freeShippingThreshold ? 0.0 : standardShippingFee;
+    final shipping = expressDelivery ? expressShippingFee : baseShipping;
     final afterPromo = (subtotal - discount).clamp(0.0, double.infinity);
 
     int pointsUsed = 0;
@@ -1794,7 +1916,7 @@ function doPost(e) {
 
     int earnedPoints = current.pointsEarned;
     if (next == OrderStatus.delivered && current.pointsEarned == 0) {
-      earnedPoints = current.total.floor().clamp(0, 100000);
+      earnedPoints = (current.total / 100).floor().clamp(0, 100000);
     }
 
     final updated = current.copyWith(
@@ -2593,7 +2715,7 @@ function doPost(e) {
 
     int earnedPoints = current.pointsEarned;
     if (status == OrderStatus.delivered && current.pointsEarned == 0) {
-      earnedPoints = current.total.floor().clamp(0, 100000);
+      earnedPoints = (current.total / 100).floor().clamp(0, 100000);
     }
 
     final updated = current.copyWith(

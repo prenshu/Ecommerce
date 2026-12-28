@@ -21,15 +21,14 @@ const firebaseConfig = {
 // Optional fallback APK / Play Store URL if not set in Firestore `app_config/store.androidDownloadUrl`
 const DEFAULT_APP_DOWNLOAD_URL = '';
 const DEFAULT_APP_VERSION = 'v1.0.0';
-const INR_RATE = 84;
 
 const inrFormatter = new Intl.NumberFormat('en-IN', {
   style: 'currency',
   currency: 'INR',
   maximumFractionDigits: 0,
 });
-const formatINR = (usdAmount) =>
-  inrFormatter.format(Math.round((Number(usdAmount) || 0) * INR_RATE));
+const formatINR = (inrAmount) =>
+  inrFormatter.format(Math.round(Number(inrAmount) || 0));
 
 const esc = (s = '') =>
   String(s).replace(
