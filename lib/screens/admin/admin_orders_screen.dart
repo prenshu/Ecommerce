@@ -453,7 +453,8 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: Text(
-                                  'Return Request: ${o.returnRequest!.type.label} (${o.returnRequest!.reason}) — ${o.returnRequest!.status}',
+                                  'Return Request: ${o.returnRequest!.type.label} (${o.returnRequest!.reason}) — ${o.returnRequest!.status}\n'
+                                  'Refund to: ${o.returnRequest!.refundToWallet ? 'SnapMart Wallet (Instant)' : 'Original Payment Method'}',
                                   style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w700,

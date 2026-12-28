@@ -1030,4 +1030,91 @@ void main() {
       expect(state.canModifyReview(oldReview), false);
     },
   );
+
+  test(
+    'SnapMart Wallet credits on return approval/cancel, guards double refund, and pays full/partial orders',
+    () async {
+      final state = AppState(enableFirebase: false);
+      const addr = ShippingAddress(
+        id: 'addr-w',
+        label: 'Home',
+        fullName: 'Meera',
+        phone: '+91 98765 43210',
+        street: '12 MG Road',
+        city: 'Pune',
+        zipCode: '411001',
+        isDefault: true,
+      );
+      await state.updateUserProfile(
+        const AppUser(
+          uid: 'wallet-user',
+          name: 'Meera',
+          email: 'meera@example.com',
+          role: AppRole.user,
+          addresses: [addr],
+        ),
+      );
+      final item = Product(
+        id: 'p-wallet',
+        name: 'Wireless Charger',
+        brand: 'Volt',
+        category: 'Tech & Gaming',
+        description: 'Fast Qi2 pad',
+        price: 100,
+        imageUrl: '',
+        stock: 10,
+        createdAt: DateTime.now(),
+      );
+      await state.upsertProduct(item);
+
+      // Order 1: buy & return to SnapMart Wallet
+      state.addToCart(item);
+      final res1 = await state.placeOrder(
+        address: addr,
+        paymentMethod: 'Card',
+        expressDelivery: false,
+      );
+      final o1 = res1.order!;
+      await state.requestOrderReturn(
+        orderId: o1.id,
+        type: ReturnType.returnItem,
+        reason: 'Changed my mind',
+        details: '',
+        refundToWallet: true,
+      );
+      expect(state.userWalletBalance, 0.0); // Not credited until admin approves!
+
+      await state.approveAndRefundReturn(o1.id);
+      expect(state.userWalletBalance, closeTo(o1.total, 0.01));
+      expect(state.userWalletTransactions.length, 1);
+      expect(state.userWalletTransactions.first.isCredit, true);
+
+      // Calling approveAndRefundReturn twice MUST NOT double credit
+      await state.approveAndRefundReturn(o1.id);
+      expect(state.userWalletBalance, closeTo(o1.total, 0.01));
+
+      // Order 2: pay 100% using SnapMart Wallet
+      state.addToCart(state.liveProductFor(item));
+      final res2 = await state.placeOrder(
+        address: addr,
+        paymentMethod: 'Card',
+        expressDelivery: false,
+        useWallet: true,
+      );
+      final o2 = res2.order!;
+      expect(o2.walletUsed, closeTo(o2.total, 0.01));
+      expect(o2.amountDue, closeTo(0.0, 0.01));
+      expect(o2.paymentMethod, 'SnapMart Wallet');
+      expect(state.userWalletBalance, closeTo(0.0, 0.01));
+      expect(state.userWalletTransactions.first.isCredit, false);
+
+      // Cancel Order 2 -> wallet refunded immediately
+      await state.cancelOrder(o2.id, refundToWallet: false);
+      expect(state.userWalletBalance, closeTo(o2.walletUsed, 0.01));
+
+      // Build PDF receipt with wallet line item
+      final pdfBytes = await buildOrderInvoicePdf(o2, storeName: 'SnapMart');
+      expect(String.fromCharCodes(pdfBytes.take(5)), '%PDF-');
+    },
+  );
 }

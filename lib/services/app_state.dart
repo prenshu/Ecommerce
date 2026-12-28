@@ -333,6 +333,77 @@ function doPost(e) {
 
   int get userRewardPoints => _currentUser?.rewardPoints ?? 0;
 
+  double get userWalletBalance => _currentUser?.walletBalance ?? 0.0;
+
+  List<WalletTransaction> get userWalletTransactions =>
+      List.unmodifiable(_currentUser?.walletTransactions ?? const []);
+
+  double previewWalletUsage(double orderTotal) {
+    final bal = userWalletBalance;
+    if (bal <= 0 || orderTotal <= 0) return 0.0;
+    final used = bal < orderTotal ? bal : orderTotal;
+    return double.parse(used.toStringAsFixed(4));
+  }
+
+  Future<void> _adjustUserWallet({
+    required String userId,
+    required double delta,
+    required String title,
+    String? orderId,
+  }) async {
+    if (delta == 0) return;
+    final tx = WalletTransaction(
+      id: 'wtx-${_uuid.v4().substring(0, 8)}',
+      type: delta > 0 ? WalletTxType.credit : WalletTxType.debit,
+      amount: delta.abs(),
+      title: title,
+      createdAt: DateTime.now(),
+      orderId: orderId,
+    );
+
+    if (_currentUser?.uid == userId) {
+      final current = _currentUser!;
+      final nextBal = double.parse(
+        (current.walletBalance + delta).clamp(0.0, 9999999.0).toStringAsFixed(4),
+      );
+      final nextTx = [tx, ...current.walletTransactions].take(50).toList();
+      await updateUserProfile(
+        current.copyWith(
+          walletBalance: nextBal,
+          walletTransactions: nextTx,
+        ),
+      );
+      return;
+    }
+
+    final uIdx = _allUsers.indexWhere((u) => u.uid == userId);
+    if (uIdx >= 0) {
+      final u = _allUsers[uIdx];
+      final nextBal = double.parse(
+        (u.walletBalance + delta).clamp(0.0, 9999999.0).toStringAsFixed(4),
+      );
+      final nextTx = [tx, ...u.walletTransactions].take(50).toList();
+      _allUsers[uIdx] = u.copyWith(
+        walletBalance: nextBal,
+        walletTransactions: nextTx,
+      );
+    }
+
+    if (_firebaseReady) {
+      unawaited(
+        FirebaseFirestore.instance
+            .collection('users')
+            .doc(userId)
+            .set({
+              'walletBalance': FieldValue.increment(delta),
+              'walletTransactions': FieldValue.arrayUnion([tx.toMap()]),
+            }, SetOptions(merge: true))
+            .catchError((_) {}),
+      );
+    }
+    notifyListeners();
+  }
+
   ({int pointsToUse, double discountUsd}) previewPointsRedemption(
     double subtotalAfterPromo,
   ) {
@@ -1512,6 +1583,7 @@ function doPost(e) {
     required bool expressDelivery,
     String? promoCode,
     bool redeemPoints = false,
+    bool useWallet = false,
   }) async {
     final user = _currentUser;
     if (user == null) {
@@ -1588,6 +1660,10 @@ function doPost(e) {
     final taxable = (afterPromo - pointsDisc).clamp(0.0, double.infinity);
     final tax = taxable * _taxRate;
     final total = taxable + shipping + tax;
+    final walletApplied = useWallet ? previewWalletUsage(total) : 0.0;
+    final finalPayLabel = (total - walletApplied) <= 0.005
+        ? 'SnapMart Wallet'
+        : paymentMethod;
 
     final now = DateTime.now();
     final suffix = _uuid.v4().substring(0, 4).toUpperCase();
@@ -1606,8 +1682,9 @@ function doPost(e) {
       promoCode: appliedCode,
       pointsRedeemed: pointsUsed,
       pointsDiscount: pointsDisc,
+      walletUsed: walletApplied,
       shippingAddress: address,
-      paymentMethod: paymentMethod,
+      paymentMethod: finalPayLabel,
       status: OrderStatus.placed,
       trackingNumber: 'SNP-${now.millisecondsSinceEpoch.toString().substring(6)}',
       estimatedDelivery: expressDelivery
@@ -1618,7 +1695,9 @@ function doPost(e) {
         OrderStatusEvent(
           status: OrderStatus.placed,
           timestamp: now,
-          note: 'Order placed & payment authorized ($paymentMethod)',
+          note: walletApplied > 0
+              ? 'Order placed (${formatPrice(walletApplied)} paid via SnapMart Wallet, $finalPayLabel)'
+              : 'Order placed & payment authorized ($finalPayLabel)',
         ),
       ],
     );
@@ -1639,8 +1718,18 @@ function doPost(e) {
     }
 
     if (pointsUsed > 0) {
-      final nextPoints = (user.rewardPoints - pointsUsed).clamp(0, 999999);
-      await updateUserProfile(user.copyWith(rewardPoints: nextPoints));
+      final latestUser = _currentUser ?? user;
+      final nextPoints = (latestUser.rewardPoints - pointsUsed).clamp(0, 999999);
+      await updateUserProfile(latestUser.copyWith(rewardPoints: nextPoints));
+    }
+
+    if (walletApplied > 0) {
+      await _adjustUserWallet(
+        userId: user.uid,
+        delta: -walletApplied,
+        title: 'Paid for order ${order.id}',
+        orderId: order.id,
+      );
     }
 
     // Decrement product stock after order write succeeds
@@ -1789,6 +1878,7 @@ function doPost(e) {
     required ReturnType type,
     required String reason,
     required String details,
+    bool refundToWallet = true,
   }) async {
     final idx = _orders.indexWhere((o) => o.id == orderId);
     if (idx < 0) return;
@@ -1798,11 +1888,14 @@ function doPost(e) {
       type: type,
       reason: reason,
       details: details,
-      status: type == ReturnType.refund
-          ? 'Instant Refund Initiated'
-          : 'Pickup Scheduled',
+      status: refundToWallet
+          ? 'Pending Wallet Refund'
+          : (type == ReturnType.refund
+              ? 'Refund Requested'
+              : 'Pickup Scheduled'),
       refundAmount: order.total,
       createdAt: DateTime.now(),
+      refundToWallet: refundToWallet,
     );
 
     final updated = order.copyWith(
@@ -1813,7 +1906,8 @@ function doPost(e) {
         OrderStatusEvent(
           status: OrderStatus.returnRequested,
           timestamp: DateTime.now(),
-          note: '${type.label}: $reason',
+          note:
+              '${type.label}: $reason (${refundToWallet ? 'Refund to SnapMart Wallet' : 'Original payment method'})',
         ),
       ],
     );
@@ -1829,8 +1923,9 @@ function doPost(e) {
 
     emitPushNotification(
       title: '${req.id} • ${type.label}',
-      body:
-          'Approved! ${formatPrice(order.total)} will be processed immediately after pickup.',
+      body: refundToWallet
+          ? '${formatPrice(order.total)} will be added to your SnapMart Wallet once approved.'
+          : '${formatPrice(order.total)} will be refunded to ${order.paymentMethod} once approved.',
       orderId: order.id,
     );
     notifyListeners();
@@ -1840,7 +1935,19 @@ function doPost(e) {
     final idx = _orders.indexWhere((o) => o.id == orderId);
     if (idx < 0) return;
     final order = _orders[idx];
-    final updatedReturn = order.returnRequest?.copyWith(status: 'Refunded');
+    // Prevent double-refunding the same order
+    if (order.status == OrderStatus.refunded) return;
+
+    final toWallet = order.returnRequest?.refundToWallet ?? true;
+    final updatedReturn = order.returnRequest?.copyWith(
+      status: toWallet ? 'Credited to SnapMart Wallet' : 'Refunded',
+    );
+    final refundNote = toWallet
+        ? 'Admin approved & credited ${formatPrice(order.total)} to SnapMart Wallet'
+        : (order.walletUsed > 0
+            ? 'Admin approved refund: ${formatPrice(order.walletUsed)} to SnapMart Wallet, ${formatPrice(order.amountDue)} to ${order.paymentMethod}'
+            : 'Admin approved & issued full refund (${formatPrice(order.total)})');
+
     final updated = order.copyWith(
       status: OrderStatus.refunded,
       returnRequest: updatedReturn,
@@ -1849,7 +1956,7 @@ function doPost(e) {
         OrderStatusEvent(
           status: OrderStatus.refunded,
           timestamp: DateTime.now(),
-          note: 'Admin approved & issued full refund (${formatPrice(order.total)})',
+          note: refundNote,
         ),
       ],
     );
@@ -1863,15 +1970,35 @@ function doPost(e) {
           .catchError((_) {});
     }
 
+    // Credit wallet: full order total if wallet chosen, or return any wallet amount spent
+    final walletCredit = toWallet ? order.total : order.walletUsed;
+    if (walletCredit > 0) {
+      await _adjustUserWallet(
+        userId: order.userId,
+        delta: walletCredit,
+        title: toWallet
+            ? 'Return refund • ${order.id}'
+            : 'Wallet portion refunded • ${order.id}',
+        orderId: order.id,
+      );
+    }
+
     emitPushNotification(
-      title: 'Refund Issued • ${order.id}',
-      body: '${formatPrice(order.total)} credited back to your payment method.',
+      title: toWallet
+          ? 'Wallet Credited • ${order.id}'
+          : 'Refund Issued • ${order.id}',
+      body: toWallet
+          ? '${formatPrice(order.total)} added to your SnapMart Wallet.'
+          : '${formatPrice(order.total)} refund processed (${order.walletUsed > 0 ? '${formatPrice(order.walletUsed)} to Wallet' : order.paymentMethod}).',
       orderId: order.id,
     );
     notifyListeners();
   }
 
-  Future<void> cancelOrder(String orderId) async {
+  Future<void> cancelOrder(
+    String orderId, {
+    bool refundToWallet = true,
+  }) async {
     final idx = _orders.indexWhere((o) => o.id == orderId);
     if (idx < 0) return;
     final order = _orders[idx];
@@ -1903,6 +2030,10 @@ function doPost(e) {
       }
     }
 
+    final cancelNote = refundToWallet
+        ? 'Cancelled before shipment — ${formatPrice(order.total)} credited to SnapMart Wallet'
+        : 'Cancelled before shipment — full refund initiated';
+
     final updated = order.copyWith(
       status: OrderStatus.refunded,
       estimatedDelivery: 'Cancelled & Refunded',
@@ -1911,7 +2042,7 @@ function doPost(e) {
         OrderStatusEvent(
           status: OrderStatus.refunded,
           timestamp: DateTime.now(),
-          note: 'Cancelled by shopper before shipment — full refund initiated',
+          note: cancelNote,
         ),
       ],
     );
@@ -1934,9 +2065,23 @@ function doPost(e) {
       );
     }
 
+    final walletCredit = refundToWallet ? order.total : order.walletUsed;
+    if (walletCredit > 0) {
+      await _adjustUserWallet(
+        userId: order.userId,
+        delta: walletCredit,
+        title: refundToWallet
+            ? 'Cancelled order refund • ${order.id}'
+            : 'Wallet portion refunded • ${order.id}',
+        orderId: order.id,
+      );
+    }
+
     emitPushNotification(
       title: 'Order ${order.id} Cancelled',
-      body: '${formatPrice(order.total)} will be refunded to ${order.paymentMethod}.',
+      body: refundToWallet
+          ? '${formatPrice(order.total)} added instantly to your SnapMart Wallet.'
+          : '${formatPrice(order.total)} will be refunded to ${order.paymentMethod}.',
       orderId: order.id,
     );
     notifyListeners();

@@ -436,6 +436,18 @@ Future<Uint8List> buildOrderInvoicePdf(
                       bold: true,
                       valueColor: primary,
                     ),
+                    if (order.walletUsed > 0) ...[
+                      _pdfTotalRow(
+                        'SnapMart Wallet',
+                        '-${money(order.walletUsed)}',
+                        valueColor: PdfColor.fromHex('#065F46'),
+                      ),
+                      _pdfTotalRow(
+                        'Balance Paid',
+                        money(order.amountDue),
+                        bold: true,
+                      ),
+                    ],
                     if (order.pointsEarned > 0) ...[
                       pw.SizedBox(height: 6),
                       pw.Align(

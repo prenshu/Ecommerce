@@ -56,6 +56,52 @@ extension OrderStatusX on OrderStatus {
 
 enum ReturnType { returnItem, exchange, refund }
 
+enum WalletTxType { credit, debit }
+
+@immutable
+class WalletTransaction {
+  const WalletTransaction({
+    required this.id,
+    required this.type,
+    required this.amount,
+    required this.title,
+    required this.createdAt,
+    this.orderId,
+  });
+
+  final String id;
+  final WalletTxType type;
+  final double amount;
+  final String title;
+  final DateTime createdAt;
+  final String? orderId;
+
+  bool get isCredit => type == WalletTxType.credit;
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'type': type.name,
+        'amount': amount,
+        'title': title,
+        'createdAt': createdAt.toIso8601String(),
+        'orderId': orderId,
+      };
+
+  factory WalletTransaction.fromMap(Map<String, dynamic> map) {
+    final t = (map['type'] ?? 'credit').toString();
+    return WalletTransaction(
+      id: (map['id'] ?? '').toString(),
+      type: t == 'debit' ? WalletTxType.debit : WalletTxType.credit,
+      amount: (map['amount'] as num?)?.toDouble() ?? 0.0,
+      title: (map['title'] ?? '').toString(),
+      createdAt:
+          DateTime.tryParse((map['createdAt'] ?? '').toString()) ??
+          DateTime.now(),
+      orderId: map['orderId'] as String?,
+    );
+  }
+}
+
 extension ReturnTypeX on ReturnType {
   String get label {
     switch (this) {
@@ -160,6 +206,8 @@ class AppUser {
     this.isDisabled = false,
     this.rewardPoints = 0,
     this.restockAlertIds = const [],
+    this.walletBalance = 0.0,
+    this.walletTransactions = const [],
   });
 
   final String uid;
@@ -179,6 +227,8 @@ class AppUser {
   final bool isDisabled;
   final int rewardPoints;
   final List<String> restockAlertIds;
+  final double walletBalance;
+  final List<WalletTransaction> walletTransactions;
 
   bool get isAdmin => role == AppRole.admin;
 
@@ -200,6 +250,8 @@ class AppUser {
     bool? isDisabled,
     int? rewardPoints,
     List<String>? restockAlertIds,
+    double? walletBalance,
+    List<WalletTransaction>? walletTransactions,
   }) {
     return AppUser(
       uid: uid ?? this.uid,
@@ -219,6 +271,8 @@ class AppUser {
       isDisabled: isDisabled ?? this.isDisabled,
       rewardPoints: rewardPoints ?? this.rewardPoints,
       restockAlertIds: restockAlertIds ?? this.restockAlertIds,
+      walletBalance: walletBalance ?? this.walletBalance,
+      walletTransactions: walletTransactions ?? this.walletTransactions,
     );
   }
 
@@ -240,6 +294,9 @@ class AppUser {
         'isDisabled': isDisabled,
         'rewardPoints': rewardPoints,
         'restockAlertIds': restockAlertIds,
+        'walletBalance': walletBalance,
+        'walletTransactions':
+            walletTransactions.map((t) => t.toMap()).toList(),
       };
 
   factory AppUser.fromMap(Map<String, dynamic> map) {
@@ -267,6 +324,12 @@ class AppUser {
       restockAlertIds: (map['restockAlertIds'] as List<dynamic>? ?? const [])
           .map((e) => e.toString())
           .toList(),
+      walletBalance: (map['walletBalance'] as num?)?.toDouble() ?? 0.0,
+      walletTransactions: (map['walletTransactions'] as List<dynamic>? ?? const [])
+          .whereType<Map>()
+          .map((e) => WalletTransaction.fromMap(Map<String, dynamic>.from(e)))
+          .toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
     );
   }
 }
@@ -634,6 +697,7 @@ class ReturnRequest {
     required this.status,
     required this.refundAmount,
     required this.createdAt,
+    this.refundToWallet = true,
   });
 
   final String id;
@@ -643,8 +707,9 @@ class ReturnRequest {
   final String status;
   final double refundAmount;
   final DateTime createdAt;
+  final bool refundToWallet;
 
-  ReturnRequest copyWith({String? status}) {
+  ReturnRequest copyWith({String? status, bool? refundToWallet}) {
     return ReturnRequest(
       id: id,
       type: type,
@@ -653,6 +718,7 @@ class ReturnRequest {
       status: status ?? this.status,
       refundAmount: refundAmount,
       createdAt: createdAt,
+      refundToWallet: refundToWallet ?? this.refundToWallet,
     );
   }
 
@@ -664,6 +730,7 @@ class ReturnRequest {
         'status': status,
         'refundAmount': refundAmount,
         'createdAt': createdAt.toIso8601String(),
+        'refundToWallet': refundToWallet,
       };
 
   factory ReturnRequest.fromMap(Map<String, dynamic> map) {
@@ -681,6 +748,7 @@ class ReturnRequest {
       createdAt:
           DateTime.tryParse((map['createdAt'] ?? '').toString()) ??
           DateTime.now(),
+      refundToWallet: map['refundToWallet'] ?? true,
     );
   }
 }
@@ -743,6 +811,7 @@ class OrderModel {
     this.pointsRedeemed = 0,
     this.pointsDiscount = 0.0,
     this.pointsEarned = 0,
+    this.walletUsed = 0.0,
   });
 
   final String id;
@@ -767,6 +836,9 @@ class OrderModel {
   final int pointsRedeemed;
   final double pointsDiscount;
   final int pointsEarned;
+  final double walletUsed;
+
+  double get amountDue => (total - walletUsed).clamp(0.0, double.infinity);
 
   OrderModel copyWith({
     OrderStatus? status,
@@ -775,6 +847,7 @@ class OrderModel {
     String? estimatedDelivery,
     String? trackingNumber,
     int? pointsEarned,
+    double? walletUsed,
   }) {
     return OrderModel(
       id: id,
@@ -799,6 +872,7 @@ class OrderModel {
       pointsRedeemed: pointsRedeemed,
       pointsDiscount: pointsDiscount,
       pointsEarned: pointsEarned ?? this.pointsEarned,
+      walletUsed: walletUsed ?? this.walletUsed,
     );
   }
 
@@ -825,6 +899,7 @@ class OrderModel {
         'pointsRedeemed': pointsRedeemed,
         'pointsDiscount': pointsDiscount,
         'pointsEarned': pointsEarned,
+        'walletUsed': walletUsed,
       };
 
   factory OrderModel.fromMap(Map<String, dynamic> map) {
@@ -869,6 +944,7 @@ class OrderModel {
       pointsRedeemed: (map['pointsRedeemed'] as num?)?.toInt() ?? 0,
       pointsDiscount: (map['pointsDiscount'] as num?)?.toDouble() ?? 0.0,
       pointsEarned: (map['pointsEarned'] as num?)?.toInt() ?? 0,
+      walletUsed: (map['walletUsed'] as num?)?.toDouble() ?? 0.0,
     );
   }
 }

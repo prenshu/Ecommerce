@@ -24,6 +24,7 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
   int _checkoutStep = 0;
   bool _expressDelivery = false;
   bool _useRewardPoints = false;
+  bool _useWallet = false;
   String _paymentType = 'Card';
 
   // Address & Card form keys
@@ -139,7 +140,26 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
       setState(() => _checkoutStep = 0);
       return;
     }
-    if (_paymentType == 'Card' &&
+    final subtotal = state.cartSubtotal;
+    final discount = _discountFor(subtotal);
+    final afterPromo = (subtotal - discount).clamp(0.0, double.infinity);
+    final pointsPreview = _useRewardPoints
+        ? state.previewPointsRedemption(afterPromo)
+        : (pointsToUse: 0, discountUsd: 0.0);
+    final baseShip = subtotal >= state.freeShippingThreshold ? 0.0 : 6.99;
+    final shipping = state.cart.isEmpty
+        ? 0.0
+        : (_expressDelivery ? 9.99 : baseShip);
+    final taxable =
+        (afterPromo - pointsPreview.discountUsd).clamp(0.0, double.infinity);
+    final tax = taxable * state.taxRate;
+    final total = taxable + shipping + tax;
+    final walletApplied = _useWallet ? state.previewWalletUsage(total) : 0.0;
+    final amountDue = (total - walletApplied).clamp(0.0, double.infinity);
+    final coveredByWallet = _useWallet && amountDue <= 0.005;
+
+    if (!coveredByWallet &&
+        _paymentType == 'Card' &&
         !(_cardFormKey.currentState?.validate() ?? false)) {
       return;
     }
@@ -156,9 +176,11 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
     );
 
     final digits = _cardNumCtrl.text.replaceAll(RegExp(r'\s+'), '');
-    final payLabel = _paymentType == 'Card'
-        ? 'Card •••• ${digits.length >= 4 ? digits.substring(digits.length - 4) : '4242'}'
-        : _paymentType;
+    final payLabel = coveredByWallet
+        ? 'SnapMart Wallet'
+        : (_paymentType == 'Card'
+            ? 'Card •••• ${digits.length >= 4 ? digits.substring(digits.length - 4) : '4242'}'
+            : _paymentType);
 
     setState(() => _placingOrder = true);
     final result = await state.placeOrder(
@@ -167,6 +189,7 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
       expressDelivery: _expressDelivery,
       promoCode: _appliedPromo,
       redeemPoints: _useRewardPoints,
+      useWallet: _useWallet,
     );
     if (!mounted) return;
     setState(() => _placingOrder = false);
@@ -212,6 +235,7 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
           'Tracking ID: ${order.trackingNumber}\n'
           'ETA: ${order.estimatedDelivery}'
           '${order.pointsRedeemed > 0 ? '\nRewards redeemed: ${order.pointsRedeemed} pts (-${state.formatPrice(order.pointsDiscount)})' : ''}'
+          '${order.walletUsed > 0 ? '\nWallet used: -${state.formatPrice(order.walletUsed)}' : ''}'
           '\nEarn +${order.total.floor()} SnapMart pts upon delivery!'
           '${(state.currentUser?.emailReceipts ?? false) ? '\nReceipt emailed to ${state.currentUser!.email}' : ''}',
           textAlign: TextAlign.center,
@@ -253,6 +277,8 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
         (afterPromo - pointsPreview.discountUsd).clamp(0.0, double.infinity);
     final tax = taxable * state.taxRate;
     final total = taxable + shipping + tax;
+    final walletApplied = _useWallet ? state.previewWalletUsage(total) : 0.0;
+    final amountDue = (total - walletApplied).clamp(0.0, double.infinity);
 
     return Scaffold(
       appBar: AppBar(
@@ -299,7 +325,14 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
               : AnimatedSwitcher(
                   duration: const Duration(milliseconds: 280),
                   child: _inCheckout
-                      ? _buildCheckoutFlow(context, state, tokens, total)
+                      ? _buildCheckoutFlow(
+                          context,
+                          state,
+                          tokens,
+                          total,
+                          walletApplied,
+                          amountDue,
+                        )
                       : _buildCartView(
                           context,
                           state,
@@ -578,6 +611,39 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
                         },
                       ),
                     ],
+                    if (state.userWalletBalance > 0) ...[
+                      const SizedBox(height: 4),
+                      Builder(
+                        builder: (context) {
+                          final maxWallet = state.previewWalletUsage(total);
+                          return SquashSwitchListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            secondary: const Icon(
+                              Icons.account_balance_wallet_rounded,
+                              color: Color(0xFF10B981),
+                            ),
+                            title: Text(
+                              'Use SnapMart Wallet (${state.formatPrice(state.userWalletBalance)})',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
+                            ),
+                            subtitle: Text(
+                              maxWallet > 0
+                                  ? 'Apply ${state.formatPrice(maxWallet)} toward this order'
+                                  : 'Add items to use wallet balance',
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                            value: _useWallet && maxWallet > 0,
+                            onChanged: maxWallet > 0
+                                ? (v) => setState(() => _useWallet = v)
+                                : null,
+                          );
+                        },
+                      ),
+                    ],
                     const SizedBox(height: 10),
                     _SummaryRow('Subtotal', state.formatPrice(subtotal)),
                     if (discount > 0)
@@ -600,10 +666,24 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
                       'Tax (${(state.taxRate * 100).toStringAsFixed(0)}%)',
                       state.formatPrice(tax),
                     ),
+                    if (_useWallet && state.previewWalletUsage(total) > 0)
+                      _SummaryRow(
+                        'SnapMart Wallet',
+                        '-${state.formatPrice(state.previewWalletUsage(total))}',
+                        highlight: true,
+                      ),
                     const Divider(),
                     _SummaryRow(
-                      'Total',
-                      state.formatPrice(total),
+                      _useWallet && state.previewWalletUsage(total) > 0
+                          ? 'Amount Due'
+                          : 'Total',
+                      state.formatPrice(
+                        (total -
+                                (_useWallet
+                                    ? state.previewWalletUsage(total)
+                                    : 0.0))
+                            .clamp(0.0, double.infinity),
+                      ),
                       bold: true,
                     ),
                     const SizedBox(height: 10),
@@ -630,7 +710,10 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
     AppState state,
     StoreThemeTokens tokens,
     double total,
+    double walletApplied,
+    double amountDue,
   ) {
+    final coveredByWallet = _useWallet && amountDue <= 0.005;
     final addresses = state.currentUser?.addresses ?? const [];
 
     return Stepper(
@@ -658,8 +741,12 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
                 )
               else
                 BuyPrimaryButton(
-                  label: 'Pay ${state.formatPrice(total)}',
-                  icon: Icons.verified_user_outlined,
+                  label: coveredByWallet
+                      ? 'Place Order with Wallet'
+                      : 'Pay ${state.formatPrice(amountDue)}',
+                  icon: coveredByWallet
+                      ? Icons.account_balance_wallet_rounded
+                      : Icons.verified_user_outlined,
                   isLoading: _placingOrder,
                   onPressed: _completeOrder,
                 ),
@@ -747,6 +834,42 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
           content: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (walletApplied > 0) ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF10B981).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: const Color(0xFF10B981).withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.account_balance_wallet_rounded,
+                        color: Color(0xFF10B981),
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          coveredByWallet
+                              ? 'Full amount (${state.formatPrice(walletApplied)}) covered by SnapMart Wallet!'
+                              : '${state.formatPrice(walletApplied)} applied from SnapMart Wallet • Remaining due: ${state.formatPrice(amountDue)}',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF065F46),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (!coveredByWallet) ...[
               Wrap(
                 spacing: 8,
                 children: ['Card', 'Google / Apple Pay', 'Cash on Delivery']
@@ -837,6 +960,7 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
                     style: TextStyle(color: tokens.textMuted),
                   ),
                 ),
+              ],
             ],
           ),
         ),

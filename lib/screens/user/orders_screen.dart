@@ -141,6 +141,7 @@ class _OrderTrackingCardState extends State<_OrderTrackingCard> {
 
   void _openReturnModal(BuildContext context, OrderModel order) {
     ReturnType type = ReturnType.returnItem;
+    bool refundToWallet = true;
     String reason = 'Size or fit didn’t match';
     final detailsCtrl = TextEditingController();
     final formKey = GlobalKey<FormState>();
@@ -200,6 +201,35 @@ class _OrderTrackingCardState extends State<_OrderTrackingCard> {
                       .toList(),
                 ),
                 const SizedBox(height: 12),
+                const Text(
+                  'Refund Destination',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    ChoiceChip(
+                      avatar: const Icon(
+                        Icons.account_balance_wallet_rounded,
+                        size: 16,
+                      ),
+                      label: const Text('SnapMart Wallet (Instant)'),
+                      selected: refundToWallet,
+                      onSelected: (_) =>
+                          setModalState(() => refundToWallet = true),
+                    ),
+                    ChoiceChip(
+                      avatar: const Icon(Icons.credit_card_rounded, size: 16),
+                      label: const Text('Original Payment Method'),
+                      selected: !refundToWallet,
+                      onSelected: (_) =>
+                          setModalState(() => refundToWallet = false),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   initialValue: reason,
                   decoration: const InputDecoration(labelText: 'Reason'),
@@ -231,6 +261,7 @@ class _OrderTrackingCardState extends State<_OrderTrackingCard> {
                           type: type,
                           reason: reason,
                           details: detailsCtrl.text,
+                          refundToWallet: refundToWallet,
                         );
                     if (!ctx.mounted) return;
                     Navigator.pop(ctx);
@@ -568,27 +599,60 @@ class _OrderTrackingCardState extends State<_OrderTrackingCard> {
                   order.status == OrderStatus.packed)
                 OutlinedButton.icon(
                   onPressed: () async {
+                    bool refundToWallet = true;
                     final confirm = await showDialog<bool>(
                       context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: Text('Cancel ${order.id}?'),
-                        content: const Text(
-                          'Items will be restocked and a full refund will be issued.',
+                      builder: (ctx) => StatefulBuilder(
+                        builder: (ctx, setDialogState) => AlertDialog(
+                          title: Text('Cancel ${order.id}?'),
+                          content: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Items will be restocked and ${state.formatPrice(order.total)} will be refunded:',
+                              ),
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                children: [
+                                  ChoiceChip(
+                                    label: const Text('SnapMart Wallet (Instant)'),
+                                    selected: refundToWallet,
+                                    onSelected: (_) => setDialogState(
+                                      () => refundToWallet = true,
+                                    ),
+                                  ),
+                                  ChoiceChip(
+                                    label: const Text('Original Payment'),
+                                    selected: !refundToWallet,
+                                    onSelected: (_) => setDialogState(
+                                      () => refundToWallet = false,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx, false),
+                              child: const Text('Keep Order'),
+                            ),
+                            ElevatedButton(
+                              onPressed: () => Navigator.pop(ctx, true),
+                              child: const Text('Cancel Order'),
+                            ),
+                          ],
                         ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, false),
-                            child: const Text('Keep Order'),
-                          ),
-                          ElevatedButton(
-                            onPressed: () => Navigator.pop(ctx, true),
-                            child: const Text('Cancel Order'),
-                          ),
-                        ],
                       ),
                     );
                     if (confirm == true) {
-                      await state.cancelOrder(order.id);
+                      await state.cancelOrder(
+                        order.id,
+                        refundToWallet: refundToWallet,
+                      );
                     }
                   },
                   icon: const Icon(

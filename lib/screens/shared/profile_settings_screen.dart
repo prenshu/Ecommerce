@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -686,6 +687,135 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
     );
   }
 
+  void _openWalletHistorySheet(BuildContext context, AppState state) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => Consumer<AppState>(
+        builder: (ctx, s, _) {
+          final tokens = ctx.storeTokens;
+          final txList = s.userWalletTransactions;
+          return DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.62,
+            minChildSize: 0.4,
+            maxChildSize: 0.88,
+            builder: (ctx, scrollCtrl) => Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'SnapMart Wallet',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF10B981).withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          s.formatPrice(s.userWalletBalance),
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFF059669),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Refunds from returns & cancellations credit here instantly. Use up to 100% at checkout.',
+                    style: TextStyle(fontSize: 12, color: tokens.textMuted),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Transaction History',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: txList.isEmpty
+                        ? Center(
+                            child: Text(
+                              'No wallet transactions yet.',
+                              style: TextStyle(color: tokens.textMuted),
+                            ),
+                          )
+                        : ListView.separated(
+                            controller: scrollCtrl,
+                            itemCount: txList.length,
+                            separatorBuilder: (_, _) => const Divider(height: 1),
+                            itemBuilder: (_, i) {
+                              final tx = txList[i];
+                              final color = tx.isCredit
+                                  ? const Color(0xFF10B981)
+                                  : const Color(0xFFEF4444);
+                              return ListTile(
+                                contentPadding:
+                                    const EdgeInsets.symmetric(vertical: 4),
+                                leading: CircleAvatar(
+                                  backgroundColor: color.withValues(alpha: 0.14),
+                                  child: Icon(
+                                    tx.isCredit
+                                        ? Icons.arrow_downward_rounded
+                                        : Icons.arrow_upward_rounded,
+                                    color: color,
+                                    size: 18,
+                                  ),
+                                ),
+                                title: Text(
+                                  tx.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  DateFormat('MMM d, yyyy • h:mm a')
+                                      .format(tx.createdAt),
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: tokens.textMuted,
+                                  ),
+                                ),
+                                trailing: Text(
+                                  '${tx.isCredit ? '+' : '-'}${s.formatPrice(tx.amount)}',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 13.5,
+                                    color: color,
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
@@ -788,6 +918,53 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
           const SizedBox(height: 16),
 
           if (!user.isAdmin) ...[
+            ThemeSurfaceCard(
+              padding: const EdgeInsets.all(14),
+              onTap: () => _openWalletHistorySheet(context, state),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF10B981).withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.account_balance_wallet_rounded,
+                      color: Color(0xFF10B981),
+                      size: 26,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'SnapMart Wallet • ${state.formatPrice(user.walletBalance)}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w900,
+                            fontSize: 14.5,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          user.walletTransactions.isEmpty
+                              ? 'Instant refunds on returns • Tap to view history'
+                              : '${user.walletTransactions.length} transaction(s) • Tap to view history',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: tokens.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right_rounded),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
             ThemeSurfaceCard(
               padding: const EdgeInsets.all(14),
               child: Row(
