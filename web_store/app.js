@@ -768,7 +768,9 @@ onSnapshot(doc(db, 'app_config', 'store'), (snap) => {
 });
 
 onSnapshot(collection(db, 'products'), (snap) => {
-  state.products = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  state.products = snap.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .filter((p) => !p.approvalStatus || p.approvalStatus === 'approved');
   state.productsLoaded = true;
   updateStoreBranding();
   if (state.route.type === 'product') renderProductPreview(state.route.productId);

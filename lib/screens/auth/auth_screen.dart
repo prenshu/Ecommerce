@@ -7,6 +7,7 @@ import '../../services/validators.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common_widgets.dart';
 import '../../widgets/motion_kit.dart';
+import '../seller/seller_auth_screen.dart';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -571,6 +572,29 @@ class _AuthScreenState extends State<AuthScreen>
                                       style: TextStyle(
                                         fontWeight: FontWeight.w700,
                                         color: tokens.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  TextButton.icon(
+                                    onPressed: () {
+                                      Navigator.of(context).push(
+                                        MotionRoute.slideFade(
+                                          const SellerAuthScreen(),
+                                        ),
+                                      );
+                                    },
+                                    icon: Icon(
+                                      Icons.storefront_outlined,
+                                      size: 18,
+                                      color: tokens.buyActionColor,
+                                    ),
+                                    label: Text(
+                                      'Sell on SnapMart → Seller Login / Register',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 12.5,
+                                        color: tokens.buyActionColor,
                                       ),
                                     ),
                                   ),

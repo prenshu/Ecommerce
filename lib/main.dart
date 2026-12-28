@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'screens/admin/admin_shell.dart';
 import 'screens/auth/auth_screen.dart';
+import 'screens/seller/seller_pending_screen.dart';
+import 'screens/seller/seller_shell.dart';
 import 'screens/user/user_shell.dart';
 import 'services/app_state.dart';
 import 'theme/app_theme.dart';
@@ -89,6 +91,8 @@ class _EcommerceAppState extends State<EcommerceApp> {
         bool isBootstrapping,
         bool isLoggedIn,
         bool isAdmin,
+        bool isSeller,
+        bool isApprovedSeller,
       })>(
         selector: (_, s) => (
           storeName: s.storeName,
@@ -98,6 +102,8 @@ class _EcommerceAppState extends State<EcommerceApp> {
           isBootstrapping: s.isBootstrapping,
           isLoggedIn: s.isLoggedIn,
           isAdmin: s.isAdmin,
+          isSeller: s.isSeller,
+          isApprovedSeller: s.isApprovedSeller,
         ),
         builder: (_, view, _) {
           return MaterialApp(
@@ -136,7 +142,13 @@ class _EcommerceAppState extends State<EcommerceApp> {
                       ? const AuthScreen(key: ValueKey('auth'))
                       : view.isAdmin
                           ? const AdminShell(key: ValueKey('admin'))
-                          : const UserShell(key: ValueKey('user')),
+                          : view.isSeller
+                              ? (view.isApprovedSeller
+                                  ? const SellerShell(key: ValueKey('seller'))
+                                  : const SellerPendingScreen(
+                                      key: ValueKey('seller-pending'),
+                                    ))
+                              : const UserShell(key: ValueKey('user')),
             ),
           );
         },

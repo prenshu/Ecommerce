@@ -1,6 +1,12 @@
 import 'package:flutter/foundation.dart';
 
-enum AppRole { user, admin }
+enum AppRole { user, seller, admin }
+
+enum SellerApprovalStatus { pending, approved, rejected }
+
+enum ProductApprovalStatus { pending, approved, rejected }
+
+enum PayoutStatus { pending, paid, rejected }
 
 enum OrderStatus {
   placed,
@@ -208,6 +214,15 @@ class AppUser {
     this.restockAlertIds = const [],
     this.walletBalance = 0.0,
     this.walletTransactions = const [],
+    this.shopName = '',
+    this.sellerStatus = SellerApprovalStatus.pending,
+    this.sellerRejectionReason = '',
+    this.sellerGst = '',
+    this.sellerUpiOrBank = '',
+    this.sellerPickupAddress = '',
+    this.sellerBalance = 0.0,
+    this.sellerPendingBalance = 0.0,
+    this.sellerTotalEarned = 0.0,
   });
 
   final String uid;
@@ -229,8 +244,20 @@ class AppUser {
   final List<String> restockAlertIds;
   final double walletBalance;
   final List<WalletTransaction> walletTransactions;
+  final String shopName;
+  final SellerApprovalStatus sellerStatus;
+  final String sellerRejectionReason;
+  final String sellerGst;
+  final String sellerUpiOrBank;
+  final String sellerPickupAddress;
+  final double sellerBalance;
+  final double sellerPendingBalance;
+  final double sellerTotalEarned;
 
   bool get isAdmin => role == AppRole.admin;
+  bool get isSeller => role == AppRole.seller;
+  bool get isApprovedSeller =>
+      isSeller && sellerStatus == SellerApprovalStatus.approved;
 
   AppUser copyWith({
     String? uid,
@@ -252,6 +279,15 @@ class AppUser {
     List<String>? restockAlertIds,
     double? walletBalance,
     List<WalletTransaction>? walletTransactions,
+    String? shopName,
+    SellerApprovalStatus? sellerStatus,
+    String? sellerRejectionReason,
+    String? sellerGst,
+    String? sellerUpiOrBank,
+    String? sellerPickupAddress,
+    double? sellerBalance,
+    double? sellerPendingBalance,
+    double? sellerTotalEarned,
   }) {
     return AppUser(
       uid: uid ?? this.uid,
@@ -273,6 +309,16 @@ class AppUser {
       restockAlertIds: restockAlertIds ?? this.restockAlertIds,
       walletBalance: walletBalance ?? this.walletBalance,
       walletTransactions: walletTransactions ?? this.walletTransactions,
+      shopName: shopName ?? this.shopName,
+      sellerStatus: sellerStatus ?? this.sellerStatus,
+      sellerRejectionReason:
+          sellerRejectionReason ?? this.sellerRejectionReason,
+      sellerGst: sellerGst ?? this.sellerGst,
+      sellerUpiOrBank: sellerUpiOrBank ?? this.sellerUpiOrBank,
+      sellerPickupAddress: sellerPickupAddress ?? this.sellerPickupAddress,
+      sellerBalance: sellerBalance ?? this.sellerBalance,
+      sellerPendingBalance: sellerPendingBalance ?? this.sellerPendingBalance,
+      sellerTotalEarned: sellerTotalEarned ?? this.sellerTotalEarned,
     );
   }
 
@@ -297,15 +343,33 @@ class AppUser {
         'walletBalance': walletBalance,
         'walletTransactions':
             walletTransactions.map((t) => t.toMap()).toList(),
+        'shopName': shopName,
+        'sellerStatus': sellerStatus.name,
+        'sellerRejectionReason': sellerRejectionReason,
+        'sellerGst': sellerGst,
+        'sellerUpiOrBank': sellerUpiOrBank,
+        'sellerPickupAddress': sellerPickupAddress,
+        'sellerBalance': sellerBalance,
+        'sellerPendingBalance': sellerPendingBalance,
+        'sellerTotalEarned': sellerTotalEarned,
       };
 
   factory AppUser.fromMap(Map<String, dynamic> map) {
     final roleStr = (map['role'] ?? 'user').toString();
+    final role = AppRole.values.firstWhere(
+      (e) => e.name == roleStr,
+      orElse: () => AppRole.user,
+    );
+    final sellerStatusStr = (map['sellerStatus'] ?? 'pending').toString();
+    final sellerStatus = SellerApprovalStatus.values.firstWhere(
+      (e) => e.name == sellerStatusStr,
+      orElse: () => SellerApprovalStatus.pending,
+    );
     return AppUser(
       uid: (map['uid'] ?? '').toString(),
       name: (map['name'] ?? 'Shopper').toString(),
       email: (map['email'] ?? '').toString(),
-      role: roleStr == 'admin' ? AppRole.admin : AppRole.user,
+      role: role,
       phone: (map['phone'] ?? '').toString(),
       photoUrl: (map['photoUrl'] ?? '').toString(),
       addresses: (map['addresses'] as List<dynamic>? ?? const [])
@@ -330,6 +394,16 @@ class AppUser {
           .map((e) => WalletTransaction.fromMap(Map<String, dynamic>.from(e)))
           .toList()
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
+      shopName: (map['shopName'] ?? '').toString(),
+      sellerStatus: sellerStatus,
+      sellerRejectionReason: (map['sellerRejectionReason'] ?? '').toString(),
+      sellerGst: (map['sellerGst'] ?? '').toString(),
+      sellerUpiOrBank: (map['sellerUpiOrBank'] ?? '').toString(),
+      sellerPickupAddress: (map['sellerPickupAddress'] ?? '').toString(),
+      sellerBalance: (map['sellerBalance'] as num?)?.toDouble() ?? 0.0,
+      sellerPendingBalance:
+          (map['sellerPendingBalance'] as num?)?.toDouble() ?? 0.0,
+      sellerTotalEarned: (map['sellerTotalEarned'] as num?)?.toDouble() ?? 0.0,
     );
   }
 }
@@ -356,6 +430,10 @@ class Product {
     this.tags = const [],
     this.isFeatured = false,
     required this.createdAt,
+    this.sellerId = '',
+    this.sellerName = '',
+    this.approvalStatus = ProductApprovalStatus.approved,
+    this.rejectionReason = '',
   });
 
   final String id;
@@ -378,6 +456,12 @@ class Product {
   final List<String> tags;
   final bool isFeatured;
   final DateTime createdAt;
+  final String sellerId;
+  final String sellerName;
+  final ProductApprovalStatus approvalStatus;
+  final String rejectionReason;
+
+  bool get isApproved => approvalStatus == ProductApprovalStatus.approved;
 
   String? imageForVariant(String variant) {
     final target = variant.trim().toLowerCase();
@@ -428,6 +512,10 @@ class Product {
     List<String>? tags,
     bool? isFeatured,
     DateTime? createdAt,
+    String? sellerId,
+    String? sellerName,
+    ProductApprovalStatus? approvalStatus,
+    String? rejectionReason,
   }) {
     return Product(
       id: id ?? this.id,
@@ -449,6 +537,10 @@ class Product {
       tags: tags ?? this.tags,
       isFeatured: isFeatured ?? this.isFeatured,
       createdAt: createdAt ?? this.createdAt,
+      sellerId: sellerId ?? this.sellerId,
+      sellerName: sellerName ?? this.sellerName,
+      approvalStatus: approvalStatus ?? this.approvalStatus,
+      rejectionReason: rejectionReason ?? this.rejectionReason,
     );
   }
 
@@ -472,6 +564,10 @@ class Product {
         'tags': tags,
         'isFeatured': isFeatured,
         'createdAt': createdAt.toIso8601String(),
+        'sellerId': sellerId,
+        'sellerName': sellerName,
+        'approvalStatus': approvalStatus.name,
+        'rejectionReason': rejectionReason,
       };
 
   factory Product.fromMap(Map<String, dynamic> map) {
@@ -504,6 +600,13 @@ class Product {
       createdAt:
           DateTime.tryParse((map['createdAt'] ?? '').toString()) ??
           DateTime.now(),
+      sellerId: (map['sellerId'] ?? '').toString(),
+      sellerName: (map['sellerName'] ?? '').toString(),
+      approvalStatus: ProductApprovalStatus.values.firstWhere(
+        (e) => e.name == (map['approvalStatus'] ?? 'approved').toString(),
+        orElse: () => ProductApprovalStatus.approved,
+      ),
+      rejectionReason: (map['rejectionReason'] ?? '').toString(),
     );
   }
 
@@ -1281,6 +1384,219 @@ class HeroBannerModel {
       targetProductId: map['targetProductId'] as String?,
       orderIndex: (map['orderIndex'] as num?)?.toInt() ?? 0,
       isActive: map['isActive'] ?? true,
+    );
+  }
+}
+
+@immutable
+class SellerOrderModel {
+  const SellerOrderModel({
+    required this.id,
+    required this.parentOrderId,
+    required this.sellerId,
+    required this.sellerName,
+    required this.buyerId,
+    required this.buyerName,
+    required this.buyerEmail,
+    required this.shippingAddress,
+    required this.items,
+    required this.grossAmount,
+    required this.commissionRate,
+    required this.commissionAmount,
+    required this.sellerNetAmount,
+    required this.status,
+    required this.trackingNumber,
+    required this.estimatedDelivery,
+    required this.history,
+    this.payoutStatus = 'held',
+    required this.createdAt,
+  });
+
+  final String id;
+  final String parentOrderId;
+  final String sellerId;
+  final String sellerName;
+  final String buyerId;
+  final String buyerName;
+  final String buyerEmail;
+  final ShippingAddress shippingAddress;
+  final List<CartItem> items;
+  final double grossAmount;
+  final double commissionRate;
+  final double commissionAmount;
+  final double sellerNetAmount;
+  final OrderStatus status;
+  final String trackingNumber;
+  final String estimatedDelivery;
+  final List<OrderStatusEvent> history;
+  /// `held` | `available` | `paid` | `reversed`
+  final String payoutStatus;
+  final DateTime createdAt;
+
+  SellerOrderModel copyWith({
+    OrderStatus? status,
+    String? trackingNumber,
+    String? estimatedDelivery,
+    List<OrderStatusEvent>? history,
+    String? payoutStatus,
+  }) {
+    return SellerOrderModel(
+      id: id,
+      parentOrderId: parentOrderId,
+      sellerId: sellerId,
+      sellerName: sellerName,
+      buyerId: buyerId,
+      buyerName: buyerName,
+      buyerEmail: buyerEmail,
+      shippingAddress: shippingAddress,
+      items: items,
+      grossAmount: grossAmount,
+      commissionRate: commissionRate,
+      commissionAmount: commissionAmount,
+      sellerNetAmount: sellerNetAmount,
+      status: status ?? this.status,
+      trackingNumber: trackingNumber ?? this.trackingNumber,
+      estimatedDelivery: estimatedDelivery ?? this.estimatedDelivery,
+      history: history ?? this.history,
+      payoutStatus: payoutStatus ?? this.payoutStatus,
+      createdAt: createdAt,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'parentOrderId': parentOrderId,
+        'sellerId': sellerId,
+        'sellerName': sellerName,
+        'buyerId': buyerId,
+        'buyerName': buyerName,
+        'buyerEmail': buyerEmail,
+        'shippingAddress': shippingAddress.toMap(),
+        'items': items.map((e) => e.toMap()).toList(),
+        'grossAmount': grossAmount,
+        'commissionRate': commissionRate,
+        'commissionAmount': commissionAmount,
+        'sellerNetAmount': sellerNetAmount,
+        'status': status.name,
+        'trackingNumber': trackingNumber,
+        'estimatedDelivery': estimatedDelivery,
+        'history': history.map((e) => e.toMap()).toList(),
+        'payoutStatus': payoutStatus,
+        'createdAt': createdAt.toIso8601String(),
+      };
+
+  factory SellerOrderModel.fromMap(Map<String, dynamic> map) {
+    final s = (map['status'] ?? 'placed').toString();
+    return SellerOrderModel(
+      id: (map['id'] ?? '').toString(),
+      parentOrderId: (map['parentOrderId'] ?? '').toString(),
+      sellerId: (map['sellerId'] ?? '').toString(),
+      sellerName: (map['sellerName'] ?? 'Seller').toString(),
+      buyerId: (map['buyerId'] ?? '').toString(),
+      buyerName: (map['buyerName'] ?? 'Customer').toString(),
+      buyerEmail: (map['buyerEmail'] ?? '').toString(),
+      shippingAddress: ShippingAddress.fromMap(
+        Map<String, dynamic>.from(map['shippingAddress'] as Map? ?? {}),
+      ),
+      items: (map['items'] as List<dynamic>? ?? const [])
+          .whereType<Map>()
+          .map((e) => CartItem.fromMap(Map<String, dynamic>.from(e)))
+          .toList(),
+      grossAmount: (map['grossAmount'] as num?)?.toDouble() ?? 0.0,
+      commissionRate: (map['commissionRate'] as num?)?.toDouble() ?? 0.10,
+      commissionAmount: (map['commissionAmount'] as num?)?.toDouble() ?? 0.0,
+      sellerNetAmount: (map['sellerNetAmount'] as num?)?.toDouble() ?? 0.0,
+      status: OrderStatus.values.firstWhere(
+        (e) => e.name == s,
+        orElse: () => OrderStatus.placed,
+      ),
+      trackingNumber: (map['trackingNumber'] ?? '').toString(),
+      estimatedDelivery: (map['estimatedDelivery'] ?? 'Tomorrow').toString(),
+      history: (map['history'] as List<dynamic>? ?? const [])
+          .whereType<Map>()
+          .map((e) => OrderStatusEvent.fromMap(Map<String, dynamic>.from(e)))
+          .toList(),
+      payoutStatus: (map['payoutStatus'] ?? 'held').toString(),
+      createdAt:
+          DateTime.tryParse((map['createdAt'] ?? '').toString()) ??
+          DateTime.now(),
+    );
+  }
+}
+
+@immutable
+class PayoutRequestModel {
+  const PayoutRequestModel({
+    required this.id,
+    required this.sellerId,
+    required this.sellerName,
+    required this.amount,
+    required this.upiOrBank,
+    this.status = PayoutStatus.pending,
+    this.adminNote = '',
+    required this.createdAt,
+    this.paidAt,
+  });
+
+  final String id;
+  final String sellerId;
+  final String sellerName;
+  final double amount;
+  final String upiOrBank;
+  final PayoutStatus status;
+  final String adminNote;
+  final DateTime createdAt;
+  final DateTime? paidAt;
+
+  PayoutRequestModel copyWith({
+    PayoutStatus? status,
+    String? adminNote,
+    DateTime? paidAt,
+  }) {
+    return PayoutRequestModel(
+      id: id,
+      sellerId: sellerId,
+      sellerName: sellerName,
+      amount: amount,
+      upiOrBank: upiOrBank,
+      status: status ?? this.status,
+      adminNote: adminNote ?? this.adminNote,
+      createdAt: createdAt,
+      paidAt: paidAt ?? this.paidAt,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'sellerId': sellerId,
+        'sellerName': sellerName,
+        'amount': amount,
+        'upiOrBank': upiOrBank,
+        'status': status.name,
+        'adminNote': adminNote,
+        'createdAt': createdAt.toIso8601String(),
+        'paidAt': paidAt?.toIso8601String(),
+      };
+
+  factory PayoutRequestModel.fromMap(Map<String, dynamic> map) {
+    final st = (map['status'] ?? 'pending').toString();
+    return PayoutRequestModel(
+      id: (map['id'] ?? '').toString(),
+      sellerId: (map['sellerId'] ?? '').toString(),
+      sellerName: (map['sellerName'] ?? 'Seller').toString(),
+      amount: (map['amount'] as num?)?.toDouble() ?? 0.0,
+      upiOrBank: (map['upiOrBank'] ?? '').toString(),
+      status: PayoutStatus.values.firstWhere(
+        (e) => e.name == st,
+        orElse: () => PayoutStatus.pending,
+      ),
+      adminNote: (map['adminNote'] ?? '').toString(),
+      createdAt:
+          DateTime.tryParse((map['createdAt'] ?? '').toString()) ??
+          DateTime.now(),
+      paidAt: map['paidAt'] != null
+          ? DateTime.tryParse(map['paidAt'].toString())
+          : null,
     );
   }
 }

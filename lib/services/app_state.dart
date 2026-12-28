@@ -50,6 +50,8 @@ class AppState extends ChangeNotifier {
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _ticketsSub;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _chatsSub;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _usersSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _sellerOrdersSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _payoutsSub;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _storeConfigSub;
 
   // Theme & Store settings
@@ -61,6 +63,8 @@ class AppState extends ChangeNotifier {
   double _freeShippingThreshold = 999.0;
   int _lowStockThreshold = 10;
   bool _isNativeInrMigrated = false;
+  double _defaultCommissionRate = 0.10;
+  Map<String, double> _categoryCommissionRates = {};
   String _androidDownloadUrl = '';
   String _adminInviteCode = defaultAdminInviteCode;
   List<String> _customCategories = const [
@@ -88,6 +92,8 @@ class AppState extends ChangeNotifier {
   List<CartItem> _cart = [];
   final Set<String> _wishlistIds = {};
   List<OrderModel> _orders = [];
+  List<SellerOrderModel> _sellerOrders = [];
+  List<PayoutRequestModel> _payoutRequests = [];
   List<PromoCodeModel> _promos = [];
   List<HeroBannerModel> _banners = [];
   List<String> _recentSearches = [];
@@ -153,14 +159,84 @@ function doPost(e) {
   double get freeShippingThreshold => _freeShippingThreshold;
   int get lowStockThreshold => _lowStockThreshold;
   bool get isNativeInrMigrated => _isNativeInrMigrated;
+  double get defaultCommissionRate => _defaultCommissionRate;
+  Map<String, double> get categoryCommissionRates =>
+      Map.unmodifiable(_categoryCommissionRates);
   String get androidDownloadUrl => _androidDownloadUrl;
   String get adminInviteCode => _adminInviteCode;
   AppUser? get currentUser => _currentUser;
   bool get isLoggedIn => _currentUser != null;
   bool get isAdmin => _currentUser?.isAdmin ?? false;
+  bool get isSeller => _currentUser?.isSeller ?? false;
+  bool get isApprovedSeller => _currentUser?.isApprovedSeller ?? false;
+  bool get isPendingSeller =>
+      isSeller && _currentUser?.sellerStatus == SellerApprovalStatus.pending;
+  bool get isRejectedSeller =>
+      isSeller && _currentUser?.sellerStatus == SellerApprovalStatus.rejected;
+
+  double commissionRateForCategory(String category) {
+    final override = _categoryCommissionRates[category];
+    if (override != null && override >= 0 && override <= 0.60) {
+      return override;
+    }
+    return _defaultCommissionRate;
+  }
 
   List<AppUser> get allUsers => List.unmodifiable(_allUsers);
-  List<Product> get products => List.unmodifiable(_products);
+  List<AppUser> get allSellers =>
+      _allUsers.where((u) => u.isSeller).toList();
+  List<AppUser> get pendingSellers => _allUsers
+      .where(
+        (u) => u.isSeller && u.sellerStatus == SellerApprovalStatus.pending,
+      )
+      .toList();
+
+  /// Storefront products visible to shoppers (ONLY Admin-approved items).
+  List<Product> get products => List.unmodifiable(
+    _products.where((p) => p.approvalStatus == ProductApprovalStatus.approved),
+  );
+
+  /// All products across all approval statuses (used by Admin Moderation & Seller inventory).
+  List<Product> get allProducts => List.unmodifiable(_products);
+
+  List<Product> get pendingApprovalProducts => _products
+      .where((p) => p.approvalStatus == ProductApprovalStatus.pending)
+      .toList()
+    ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+  List<Product> get currentSellerProducts {
+    final uid = _currentUser?.uid;
+    if (uid == null) return const [];
+    return _products.where((p) => p.sellerId == uid).toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  }
+
+  List<SellerOrderModel> get sellerOrders => List.unmodifiable(_sellerOrders);
+
+  List<SellerOrderModel> get currentSellerOrders {
+    final uid = _currentUser?.uid;
+    if (uid == null) return const [];
+    return _sellerOrders.where((o) => o.sellerId == uid).toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  }
+
+  List<PayoutRequestModel> get payoutRequests =>
+      List.unmodifiable(_payoutRequests);
+
+  List<PayoutRequestModel> get currentSellerPayouts {
+    final uid = _currentUser?.uid;
+    if (uid == null) return const [];
+    return _payoutRequests.where((p) => p.sellerId == uid).toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  }
+
+  double get totalPlatformCommission => _sellerOrders
+      .where((o) => o.payoutStatus != 'reversed' && o.status != OrderStatus.refunded)
+      .fold<double>(0.0, (acc, o) => acc + o.commissionAmount);
+
+  double get totalMarketplaceGmv => _sellerOrders
+      .where((o) => o.payoutStatus != 'reversed' && o.status != OrderStatus.refunded)
+      .fold<double>(0.0, (acc, o) => acc + o.grossAmount);
   List<ProductReview> get reviews => List.unmodifiable(_reviews);
   List<CartItem> get cart => List.unmodifiable(_cart);
   Set<String> get wishlistIds => Set.unmodifiable(_wishlistIds);
@@ -640,6 +716,20 @@ function doPost(e) {
                 (data['lowStockThreshold'] as num?)?.toInt() ??
                 _lowStockThreshold;
             _isNativeInrMigrated = data['currencyUnit'] == 'INR';
+            _defaultCommissionRate =
+                ((data['defaultCommissionRate'] as num?)?.toDouble() ??
+                        _defaultCommissionRate)
+                    .clamp(0.0, 0.60);
+            if (data['categoryCommissionRates'] is Map) {
+              final next = <String, double>{};
+              (data['categoryCommissionRates'] as Map).forEach((k, v) {
+                final rate = (v as num?)?.toDouble();
+                if (rate != null && rate >= 0 && rate <= 0.60) {
+                  next[k.toString()] = rate;
+                }
+              });
+              _categoryCommissionRates = next;
+            }
             if (data.containsKey('androidDownloadUrl')) {
               _androidDownloadUrl = (data['androidDownloadUrl'] ?? '')
                   .toString()
@@ -799,6 +889,42 @@ function doPost(e) {
             onError: (_) {},
           );
       unawaited(_loadAdminInviteCode());
+    }
+
+    _sellerOrdersSub?.cancel();
+    if (_currentUser!.isAdmin || _currentUser!.isSeller) {
+      final soRef = FirebaseFirestore.instance.collection('seller_orders');
+      final soQuery = _currentUser!.isAdmin
+          ? soRef
+          : soRef.where('sellerId', isEqualTo: _currentUser!.uid);
+      _sellerOrdersSub = soQuery.snapshots().listen(
+        (snap) {
+          _sellerOrders = snap.docs
+              .map((d) => SellerOrderModel.fromMap({...d.data(), 'id': d.id}))
+              .toList()
+            ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          notifyListeners();
+        },
+        onError: (_) {},
+      );
+    }
+
+    _payoutsSub?.cancel();
+    if (_currentUser!.isAdmin || _currentUser!.isSeller) {
+      final payRef = FirebaseFirestore.instance.collection('payout_requests');
+      final payQuery = _currentUser!.isAdmin
+          ? payRef
+          : payRef.where('sellerId', isEqualTo: _currentUser!.uid);
+      _payoutsSub = payQuery.snapshots().listen(
+        (snap) {
+          _payoutRequests = snap.docs
+              .map((d) => PayoutRequestModel.fromMap({...d.data(), 'id': d.id}))
+              .toList()
+            ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          notifyListeners();
+        },
+        onError: (_) {},
+      );
     }
   }
 
@@ -1159,6 +1285,72 @@ function doPost(e) {
     }
   }
 
+  Future<String?> registerSellerWithEmail({
+    required String name,
+    required String shopName,
+    required String email,
+    required String phone,
+    required String password,
+    required String pickupAddress,
+    required String upiOrBank,
+    String gstNumber = '',
+  }) async {
+    if (!_firebaseReady) {
+      return 'Firebase is not initialized. Check your network and Firebase configuration.';
+    }
+
+    final normalizedEmail = email.trim().toLowerCase();
+    try {
+      final cred = await FirebaseAuth.instance
+          .createUserWithEmailAndPassword(
+            email: normalizedEmail,
+            password: password,
+          )
+          .timeout(const Duration(seconds: 12));
+
+      final fbUser = cred.user;
+      if (fbUser == null) {
+        return 'Seller registration failed. Please try again.';
+      }
+      try {
+        await fbUser.updateDisplayName(name.trim());
+      } catch (_) {}
+
+      final newSeller = AppUser(
+        uid: fbUser.uid,
+        name: name.trim(),
+        email: normalizedEmail,
+        phone: phone.trim(),
+        role: AppRole.seller,
+        shopName: shopName.trim(),
+        sellerStatus: SellerApprovalStatus.pending,
+        sellerPickupAddress: pickupAddress.trim(),
+        sellerUpiOrBank: upiOrBank.trim(),
+        sellerGst: gstNumber.trim().toUpperCase(),
+      );
+
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(fbUser.uid)
+          .set({
+            ...newSeller.toMap(),
+            'createdAt': FieldValue.serverTimestamp(),
+          });
+
+      _currentUser = newSeller;
+      _loadUserLocalCollections(fbUser.uid);
+      _subscribeToFirestoreCollections();
+      notifyListeners();
+      return null;
+    } on FirebaseAuthException catch (e) {
+      return _mapFirebaseAuthError(e);
+    } on FirebaseException catch (e) {
+      return e.message ?? 'Could not save seller profile in Firestore.';
+    } catch (e) {
+      return 'Seller registration failed: $e';
+    }
+  }
+
   Future<String?> signInWithEmail({
     required String email,
     required String password,
@@ -1368,10 +1560,14 @@ function doPost(e) {
     await _ticketsSub?.cancel();
     await _chatsSub?.cancel();
     await _usersSub?.cancel();
+    await _sellerOrdersSub?.cancel();
+    await _payoutsSub?.cancel();
     _ordersSub = null;
     _ticketsSub = null;
     _chatsSub = null;
     _usersSub = null;
+    _sellerOrdersSub = null;
+    _payoutsSub = null;
     try {
       if (_firebaseReady) {
         await FirebaseAuth.instance.signOut();
@@ -1394,6 +1590,8 @@ function doPost(e) {
     _activeCartPopup = null;
     _cartPopupTimer?.cancel();
     _orders = [];
+    _sellerOrders = [];
+    _payoutRequests = [];
     _allUsers = [];
     _remoteSupportChats = [];
     _supportTickets = [];
@@ -1877,6 +2075,96 @@ function doPost(e) {
     }
 
     _orders.insert(0, order);
+
+    // Split multi-seller cart into independent seller_orders sub-orders.
+    // Platform absorbs promos, points & wallet — seller always receives
+    // (item gross − category/default commission %).
+    final bySeller = <String, List<CartItem>>{};
+    for (final item in items) {
+      final sid = item.product.sellerId.trim().isNotEmpty
+          ? item.product.sellerId.trim()
+          : 'snapmart-official';
+      bySeller.putIfAbsent(sid, () => []).add(item);
+    }
+    var sellerSplitIndex = 0;
+    for (final entry in bySeller.entries) {
+      sellerSplitIndex += 1;
+      final sellerItems = entry.value;
+      final gross = sellerItems.fold<double>(0.0, (s, i) => s + i.lineTotal);
+      double commission = 0.0;
+      for (final i in sellerItems) {
+        commission += i.lineTotal * commissionRateForCategory(i.product.category);
+      }
+      commission = double.parse(commission.toStringAsFixed(2));
+      final net = double.parse((gross - commission).clamp(0.0, gross).toStringAsFixed(2));
+      final effectiveRate = gross > 0
+          ? double.parse((commission / gross).toStringAsFixed(4))
+          : _defaultCommissionRate;
+      final sName = sellerItems.first.product.sellerName.trim().isNotEmpty
+          ? sellerItems.first.product.sellerName.trim()
+          : 'SnapMart Official';
+      final cleanSeller = entry.key
+          .replaceAll(RegExp(r'[^a-zA-Z0-9]+'), '')
+          .toUpperCase();
+      final sellerTag = cleanSeller.length > 8
+          ? cleanSeller.substring(cleanSeller.length - 8)
+          : cleanSeller;
+      final soId =
+          'SO-${order.id.replaceFirst('ORD-', '')}-$sellerSplitIndex-$sellerTag';
+      final sellerOrder = SellerOrderModel(
+        id: soId,
+        parentOrderId: order.id,
+        sellerId: entry.key,
+        sellerName: sName,
+        buyerId: user.uid,
+        buyerName: user.name,
+        buyerEmail: user.email,
+        shippingAddress: address,
+        items: sellerItems,
+        grossAmount: gross,
+        commissionRate: effectiveRate,
+        commissionAmount: commission,
+        sellerNetAmount: net,
+        status: OrderStatus.placed,
+        trackingNumber: order.trackingNumber,
+        estimatedDelivery: order.estimatedDelivery,
+        history: [
+          OrderStatusEvent(
+            status: OrderStatus.placed,
+            timestamp: now,
+            note: 'New order received for $sName',
+          ),
+        ],
+        payoutStatus: 'held',
+        createdAt: now,
+      );
+      _sellerOrders.insert(0, sellerOrder);
+      if (_firebaseReady) {
+        unawaited(
+          FirebaseFirestore.instance
+              .collection('seller_orders')
+              .doc(sellerOrder.id)
+              .set(sellerOrder.toMap())
+              .catchError((_) {}),
+        );
+        unawaited(
+          FirebaseFirestore.instance
+              .collection('users')
+              .doc(entry.key)
+              .set({
+                'sellerPendingBalance': FieldValue.increment(net),
+              }, SetOptions(merge: true))
+              .catchError((_) {}),
+        );
+      }
+      final sIdx = _allUsers.indexWhere((u) => u.uid == entry.key);
+      if (sIdx >= 0) {
+        _allUsers[sIdx] = _allUsers[sIdx].copyWith(
+          sellerPendingBalance: _allUsers[sIdx].sellerPendingBalance + net,
+        );
+      }
+    }
+
     clearCart();
 
     emitPushNotification(
@@ -3427,6 +3715,692 @@ function doPost(e) {
     );
   }
 
+  // ==================== MULTI-VENDOR SELLER, APPROVAL & COMMISSION ====================
+
+  Future<void> updateCommissionSettings({
+    required double defaultRate,
+    Map<String, double>? categoryRates,
+  }) async {
+    _defaultCommissionRate = defaultRate.clamp(0.0, 0.60);
+    if (categoryRates != null) {
+      _categoryCommissionRates = Map<String, double>.from(categoryRates)
+        ..removeWhere((_, v) => v < 0 || v > 0.60);
+    }
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('app_config')
+          .doc('store')
+          .set({
+            'defaultCommissionRate': _defaultCommissionRate,
+            'categoryCommissionRates': _categoryCommissionRates,
+          }, SetOptions(merge: true))
+          .catchError((_) {});
+    }
+    notifyListeners();
+  }
+
+  Future<void> approveSeller(String uid) async {
+    final idx = _allUsers.indexWhere((u) => u.uid == uid);
+    if (idx >= 0) {
+      _allUsers[idx] = _allUsers[idx].copyWith(
+        sellerStatus: SellerApprovalStatus.approved,
+        sellerRejectionReason: '',
+        isDisabled: false,
+      );
+    }
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .set({
+            'sellerStatus': SellerApprovalStatus.approved.name,
+            'sellerRejectionReason': '',
+            'isDisabled': false,
+          }, SetOptions(merge: true))
+          .catchError((_) {});
+    }
+    notifyListeners();
+  }
+
+  Future<void> rejectSeller(String uid, String reason) async {
+    final clean = reason.trim();
+    final idx = _allUsers.indexWhere((u) => u.uid == uid);
+    if (idx >= 0) {
+      _allUsers[idx] = _allUsers[idx].copyWith(
+        sellerStatus: SellerApprovalStatus.rejected,
+        sellerRejectionReason: clean,
+      );
+    }
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .set({
+            'sellerStatus': SellerApprovalStatus.rejected.name,
+            'sellerRejectionReason': clean,
+          }, SetOptions(merge: true))
+          .catchError((_) {});
+    }
+    notifyListeners();
+  }
+
+  Future<void> approveProduct(String productId) async {
+    final idx = _products.indexWhere((p) => p.id == productId);
+    if (idx < 0) return;
+    final updated = _products[idx].copyWith(
+      approvalStatus: ProductApprovalStatus.approved,
+      rejectionReason: '',
+    );
+    _products[idx] = updated;
+    _productsById[updated.id] = updated;
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('products')
+          .doc(productId)
+          .set({
+            'approvalStatus': ProductApprovalStatus.approved.name,
+            'rejectionReason': '',
+          }, SetOptions(merge: true))
+          .catchError((_) {});
+    }
+    notifyListeners();
+  }
+
+  Future<void> rejectProduct(String productId, String reason) async {
+    final idx = _products.indexWhere((p) => p.id == productId);
+    if (idx < 0) return;
+    final clean = reason.trim();
+    final updated = _products[idx].copyWith(
+      approvalStatus: ProductApprovalStatus.rejected,
+      rejectionReason: clean,
+    );
+    _products[idx] = updated;
+    _productsById[updated.id] = updated;
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('products')
+          .doc(productId)
+          .set({
+            'approvalStatus': ProductApprovalStatus.rejected.name,
+            'rejectionReason': clean,
+          }, SetOptions(merge: true))
+          .catchError((_) {});
+    }
+    notifyListeners();
+  }
+
+  /// Submits a new or edited seller product for Admin approval.
+  /// Always enforces `approvalStatus: pending` so sellers cannot self-approve.
+  Future<String?> submitSellerProduct(Product product) async {
+    final user = _currentUser;
+    if (user == null || !user.isSeller) {
+      return 'Only approved sellers can submit products.';
+    }
+    final submitted = product.copyWith(
+      sellerId: user.uid,
+      sellerName:
+          user.shopName.trim().isNotEmpty ? user.shopName.trim() : user.name,
+      approvalStatus: ProductApprovalStatus.pending,
+      rejectionReason: '',
+    );
+    final idx = _products.indexWhere((p) => p.id == submitted.id);
+    if (idx >= 0) {
+      _products[idx] = submitted;
+    } else {
+      _products.insert(0, submitted);
+    }
+    _productsById[submitted.id] = submitted;
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('products')
+          .doc(submitted.id)
+          .set(submitted.toMap())
+          .catchError((_) {});
+    }
+    notifyListeners();
+    return null;
+  }
+
+  Future<String?> updateSellerOrderStatus(
+    String sellerOrderId, {
+    required OrderStatus status,
+    String? trackingNumber,
+    String? estimatedDelivery,
+    String? customNote,
+  }) async {
+    final idx = _sellerOrders.indexWhere((o) => o.id == sellerOrderId);
+    if (idx < 0) return 'Order not found.';
+    final current = _sellerOrders[idx];
+    final user = _currentUser;
+    if (user == null || (!user.isAdmin && user.uid != current.sellerId)) {
+      return 'You can only update your own seller orders.';
+    }
+
+    final note = (customNote != null && customNote.trim().isNotEmpty)
+        ? customNote.trim()
+        : '${current.sellerName}: ${status.label}';
+    final wasDelivered = current.payoutStatus == 'available' ||
+        current.payoutStatus == 'paid';
+    final nextPayoutStatus = (status == OrderStatus.delivered && !wasDelivered)
+        ? 'available'
+        : (status == OrderStatus.refunded ? 'reversed' : current.payoutStatus);
+
+    final updated = current.copyWith(
+      status: status,
+      trackingNumber: (trackingNumber != null && trackingNumber.trim().isNotEmpty)
+          ? trackingNumber.trim()
+          : current.trackingNumber,
+      estimatedDelivery:
+          (estimatedDelivery != null && estimatedDelivery.trim().isNotEmpty)
+              ? estimatedDelivery.trim()
+              : (status == OrderStatus.delivered
+                  ? 'Delivered'
+                  : current.estimatedDelivery),
+      payoutStatus: nextPayoutStatus,
+      history: [
+        ...current.history,
+        OrderStatusEvent(
+          status: status,
+          timestamp: DateTime.now(),
+          note: note,
+        ),
+      ],
+    );
+    _sellerOrders[idx] = updated;
+
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('seller_orders')
+          .doc(updated.id)
+          .set(updated.toMap(), SetOptions(merge: true))
+          .catchError((_) {});
+    }
+
+    // Release pending earnings → available balance upon delivery
+    if (status == OrderStatus.delivered &&
+        current.payoutStatus == 'held' &&
+        current.sellerNetAmount > 0) {
+      final net = current.sellerNetAmount;
+      if (_currentUser?.uid == current.sellerId) {
+        final u = _currentUser!;
+        await updateUserProfile(
+          u.copyWith(
+            sellerPendingBalance:
+                (u.sellerPendingBalance - net).clamp(0.0, 9999999.0),
+            sellerBalance: u.sellerBalance + net,
+            sellerTotalEarned: u.sellerTotalEarned + net,
+          ),
+        );
+      } else if (_firebaseReady) {
+        unawaited(
+          FirebaseFirestore.instance
+              .collection('users')
+              .doc(current.sellerId)
+              .set({
+                'sellerPendingBalance': FieldValue.increment(-net),
+                'sellerBalance': FieldValue.increment(net),
+                'sellerTotalEarned': FieldValue.increment(net),
+              }, SetOptions(merge: true))
+              .catchError((_) {}),
+        );
+      }
+    }
+
+    // Mirror latest tracking note onto parent shopper order
+    final pIdx = _orders.indexWhere((o) => o.id == current.parentOrderId);
+    if (pIdx >= 0) {
+      final parent = _orders[pIdx];
+      final updatedParent = parent.copyWith(
+        status: status,
+        trackingNumber: updated.trackingNumber,
+        estimatedDelivery: updated.estimatedDelivery,
+        history: [
+          ...parent.history,
+          OrderStatusEvent(
+            status: status,
+            timestamp: DateTime.now(),
+            note: note,
+          ),
+        ],
+      );
+      _orders[pIdx] = updatedParent;
+      if (_firebaseReady) {
+        unawaited(
+          FirebaseFirestore.instance
+              .collection('orders')
+              .doc(parent.id)
+              .set(updatedParent.toMap(), SetOptions(merge: true))
+              .catchError((_) {}),
+        );
+      }
+    }
+
+    notifyListeners();
+    return null;
+  }
+
+  Future<String?> requestSellerPayout({
+    required double amount,
+    required String upiOrBank,
+  }) async {
+    final user = _currentUser;
+    if (user == null || !user.isSeller) {
+      return 'Only sellers can request payouts.';
+    }
+    if (amount <= 0) return 'Enter a valid payout amount.';
+    if (amount > user.sellerBalance) {
+      return 'Amount exceeds your available balance (${formatPrice(user.sellerBalance)}).';
+    }
+    if (upiOrBank.trim().length < 5) {
+      return 'Enter a valid UPI ID or bank account detail.';
+    }
+
+    final req = PayoutRequestModel(
+      id: 'PAY-${1000 + (DateTime.now().millisecondsSinceEpoch % 8999)}',
+      sellerId: user.uid,
+      sellerName:
+          user.shopName.trim().isNotEmpty ? user.shopName.trim() : user.name,
+      amount: amount,
+      upiOrBank: upiOrBank.trim(),
+      status: PayoutStatus.pending,
+      createdAt: DateTime.now(),
+    );
+    _payoutRequests.insert(0, req);
+
+    await updateUserProfile(
+      user.copyWith(
+        sellerBalance:
+            double.parse((user.sellerBalance - amount).clamp(0.0, 9999999.0).toStringAsFixed(2)),
+        sellerUpiOrBank: upiOrBank.trim(),
+      ),
+    );
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('payout_requests')
+          .doc(req.id)
+          .set(req.toMap())
+          .catchError((_) {});
+    }
+    notifyListeners();
+    return null;
+  }
+
+  Future<void> markPayoutPaid(String requestId, {String note = ''}) async {
+    final idx = _payoutRequests.indexWhere((r) => r.id == requestId);
+    if (idx < 0) return;
+    final current = _payoutRequests[idx];
+    if (current.status != PayoutStatus.pending) return;
+    final updated = current.copyWith(
+      status: PayoutStatus.paid,
+      adminNote: note.trim(),
+      paidAt: DateTime.now(),
+    );
+    _payoutRequests[idx] = updated;
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('payout_requests')
+          .doc(requestId)
+          .set(updated.toMap(), SetOptions(merge: true))
+          .catchError((_) {});
+    }
+    notifyListeners();
+  }
+
+  Future<void> rejectPayoutRequest(String requestId, {String note = ''}) async {
+    final idx = _payoutRequests.indexWhere((r) => r.id == requestId);
+    if (idx < 0) return;
+    final current = _payoutRequests[idx];
+    if (current.status != PayoutStatus.pending) return;
+    final updated = current.copyWith(
+      status: PayoutStatus.rejected,
+      adminNote: note.trim(),
+    );
+    _payoutRequests[idx] = updated;
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('payout_requests')
+          .doc(requestId)
+          .set(updated.toMap(), SetOptions(merge: true))
+          .catchError((_) {});
+      unawaited(
+        FirebaseFirestore.instance
+            .collection('users')
+            .doc(current.sellerId)
+            .set({
+              'sellerBalance': FieldValue.increment(current.amount),
+            }, SetOptions(merge: true))
+            .catchError((_) {}),
+      );
+    }
+    final uIdx = _allUsers.indexWhere((u) => u.uid == current.sellerId);
+    if (uIdx >= 0) {
+      _allUsers[uIdx] = _allUsers[uIdx].copyWith(
+        sellerBalance: _allUsers[uIdx].sellerBalance + current.amount,
+      );
+    }
+    notifyListeners();
+  }
+
+  /// Clears all existing products and seeds 3 approved Indian sellers with
+  /// native INR products (plus 1 pending product ready for Admin Approve/Reject testing).
+  Future<void> replaceWithSampleSellersAndProducts() async {
+    final now = DateTime.now();
+    final sellers = [
+      const AppUser(
+        uid: 'seller-kinetix',
+        name: 'Aarav Mehta',
+        email: 'kinetix@snapmart.in',
+        phone: '+91 98201 11001',
+        role: AppRole.seller,
+        shopName: 'Kinetix Electronics',
+        sellerStatus: SellerApprovalStatus.approved,
+        sellerPickupAddress: 'Andheri East, Mumbai 400069',
+        sellerUpiOrBank: 'kinetix@okaxis',
+        sellerGst: '27AABCK1234F1Z5',
+      ),
+      const AppUser(
+        uid: 'seller-northline',
+        name: 'Diya Kapoor',
+        email: 'northline@snapmart.in',
+        phone: '+91 98111 22002',
+        role: AppRole.seller,
+        shopName: 'Northline Apparel',
+        sellerStatus: SellerApprovalStatus.approved,
+        sellerPickupAddress: 'MG Road, Bengaluru 560001',
+        sellerUpiOrBank: 'northline@okhdfcbank',
+        sellerGst: '29AABCN5678G1Z2',
+      ),
+      const AppUser(
+        uid: 'seller-botanica',
+        name: 'Kabir Sharma',
+        email: 'botanica@snapmart.in',
+        phone: '+91 98765 33003',
+        role: AppRole.seller,
+        shopName: 'Botanica India',
+        sellerStatus: SellerApprovalStatus.approved,
+        sellerPickupAddress: 'Connaught Place, New Delhi 110001',
+        sellerUpiOrBank: 'botanica@ybl',
+        sellerGst: '07AABCB9012H1Z8',
+      ),
+    ];
+
+    final seededProducts = [
+      // Kinetix Electronics (3 approved + 1 pending)
+      Product(
+        id: 'mp-kinetix-1',
+        name: 'Pulse Pro ANC Wireless Headphones',
+        brand: 'Kinetix',
+        category: 'Tech & Gaming',
+        description:
+            'Hybrid active noise cancellation with 45-hour battery, spatial audio & fast USB-C charging.',
+        price: 6999,
+        originalPrice: 9999,
+        imageUrl:
+            'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=900&q=80',
+        variants: const ['Midnight Black', 'Silver'],
+        stock: 28,
+        rating: 4.8,
+        reviewCount: 42,
+        deliveryTag: 'Same Day',
+        tags: const ['headphones', 'wireless', 'anc', 'audio'],
+        isFeatured: true,
+        sellerId: 'seller-kinetix',
+        sellerName: 'Kinetix Electronics',
+        approvalStatus: ProductApprovalStatus.approved,
+        createdAt: now.subtract(const Duration(minutes: 10)),
+      ),
+      Product(
+        id: 'mp-kinetix-2',
+        name: 'HyperKey 75% Mechanical Keyboard',
+        brand: 'Kinetix',
+        category: 'Tech & Gaming',
+        description:
+            'Hot-swappable tactile switches, wireless Bluetooth 5.3 + 2.4GHz, anodized aluminum frame.',
+        price: 4999,
+        originalPrice: 6499,
+        imageUrl:
+            'https://images.unsplash.com/photo-1587829741301-dc798b83add3?auto=format&fit=crop&w=900&q=80',
+        variants: const ['Graphite', 'Ivory'],
+        stock: 19,
+        rating: 4.7,
+        reviewCount: 31,
+        deliveryTag: 'Express 1-Day',
+        tags: const ['keyboard', 'mechanical', 'gaming'],
+        isFeatured: true,
+        sellerId: 'seller-kinetix',
+        sellerName: 'Kinetix Electronics',
+        approvalStatus: ProductApprovalStatus.approved,
+        createdAt: now.subtract(const Duration(minutes: 20)),
+      ),
+      Product(
+        id: 'mp-kinetix-3',
+        name: 'Chrono AMOLED Smart Watch',
+        brand: 'Kinetix',
+        category: 'Tech & Gaming',
+        description:
+            '1.43-inch AMOLED always-on display, Bluetooth calling, SpO2 & 10-day battery life.',
+        price: 3499,
+        originalPrice: 4999,
+        imageUrl:
+            'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=900&q=80',
+        variants: const ['Obsidian', 'Titanium'],
+        stock: 35,
+        rating: 4.6,
+        reviewCount: 54,
+        deliveryTag: '15 mins',
+        tags: const ['watch', 'smartwatch', 'fitness'],
+        isFeatured: true,
+        sellerId: 'seller-kinetix',
+        sellerName: 'Kinetix Electronics',
+        approvalStatus: ProductApprovalStatus.approved,
+        createdAt: now.subtract(const Duration(minutes: 30)),
+      ),
+      Product(
+        id: 'mp-kinetix-pending',
+        name: 'Studio Beam 4K Smart Projector',
+        brand: 'Kinetix',
+        category: 'Tech & Gaming',
+        description:
+            'Compact home-cinema projector with auto keystone, HDR10 & built-in Dolby speakers. Submitted for admin approval.',
+        price: 18999,
+        originalPrice: 24999,
+        imageUrl:
+            'https://images.unsplash.com/photo-1517694712202-14dd9538aa97?auto=format&fit=crop&w=900&q=80',
+        variants: const ['Matte White'],
+        stock: 12,
+        rating: 4.9,
+        reviewCount: 0,
+        deliveryTag: '2-Day',
+        tags: const ['projector', '4k', 'home cinema'],
+        sellerId: 'seller-kinetix',
+        sellerName: 'Kinetix Electronics',
+        approvalStatus: ProductApprovalStatus.pending,
+        createdAt: now.subtract(const Duration(minutes: 2)),
+      ),
+      // Northline Apparel (3 approved)
+      Product(
+        id: 'mp-northline-1',
+        name: 'Classic Heavyweight Cotton Hoodie',
+        brand: 'Northline',
+        category: 'Fashion',
+        description:
+            '380 GSM brushed organic fleece hoodie with relaxed drop-shoulder fit tailored for Indian winters.',
+        price: 1899,
+        originalPrice: 2799,
+        imageUrl:
+            'https://images.unsplash.com/photo-1556821840-3a63f95609a7?auto=format&fit=crop&w=900&q=80',
+        variants: const ['Charcoal M', 'Charcoal L', 'Sage M'],
+        stock: 40,
+        rating: 4.7,
+        reviewCount: 29,
+        deliveryTag: 'Same Day',
+        tags: const ['hoodie', 'cotton', 'fashion'],
+        isFeatured: true,
+        sellerId: 'seller-northline',
+        sellerName: 'Northline Apparel',
+        approvalStatus: ProductApprovalStatus.approved,
+        createdAt: now.subtract(const Duration(minutes: 40)),
+      ),
+      Product(
+        id: 'mp-northline-2',
+        name: 'Urban Runner Knit Sneakers',
+        brand: 'Northline',
+        category: 'Fashion',
+        description:
+            'Breathable knit upper with memory-foam insole and ultra-light EVA shock-absorbing sole.',
+        price: 2999,
+        originalPrice: 4499,
+        imageUrl:
+            'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=900&q=80',
+        variants: const ['Crimson 8', 'Crimson 9', 'White 9'],
+        stock: 22,
+        rating: 4.8,
+        reviewCount: 64,
+        deliveryTag: 'Express 1-Day',
+        tags: const ['shoes', 'sneakers', 'running'],
+        sellerId: 'seller-northline',
+        sellerName: 'Northline Apparel',
+        approvalStatus: ProductApprovalStatus.approved,
+        createdAt: now.subtract(const Duration(minutes: 50)),
+      ),
+      Product(
+        id: 'mp-northline-3',
+        name: 'Minimalist Leather Everyday Tote',
+        brand: 'Northline',
+        category: 'Fashion',
+        description:
+            'Padded 15-inch laptop sleeve, water-resistant lining & brass hardware for daily commute.',
+        price: 2499,
+        originalPrice: 3499,
+        imageUrl:
+            'https://images.unsplash.com/photo-1548036328-c9fa89d128fa?auto=format&fit=crop&w=900&q=80',
+        variants: const ['Tan', 'Black'],
+        stock: 16,
+        rating: 4.6,
+        reviewCount: 18,
+        deliveryTag: '2-Day',
+        tags: const ['bag', 'tote', 'leather'],
+        sellerId: 'seller-northline',
+        sellerName: 'Northline Apparel',
+        approvalStatus: ProductApprovalStatus.approved,
+        createdAt: now.subtract(const Duration(minutes: 60)),
+      ),
+      // Botanica India (3 approved)
+      Product(
+        id: 'mp-botanica-1',
+        name: 'Himalayan Saffron & Vitamin C Serum',
+        brand: 'Botanica',
+        category: 'Beauty & Care',
+        description:
+            'Dermatologist-tested brightening serum with 15% Vitamin C, Kashmir saffron & hyaluronic acid.',
+        price: 799,
+        originalPrice: 1299,
+        imageUrl:
+            'https://images.unsplash.com/photo-1620916566398-39f1143ab7be?auto=format&fit=crop&w=900&q=80',
+        variants: const ['30 ml', '50 ml'],
+        stock: 60,
+        rating: 4.9,
+        reviewCount: 91,
+        deliveryTag: '15 mins',
+        tags: const ['skincare', 'serum', 'vitamin c'],
+        isFeatured: true,
+        sellerId: 'seller-botanica',
+        sellerName: 'Botanica India',
+        approvalStatus: ProductApprovalStatus.approved,
+        createdAt: now.subtract(const Duration(minutes: 70)),
+      ),
+      Product(
+        id: 'mp-botanica-2',
+        name: 'Raw Forest Multiflora Honey',
+        brand: 'Botanica',
+        category: 'Organic & Grocery',
+        description:
+            'Unprocessed cold-extracted wild honey sourced sustainably from Uttarakhand apiaries.',
+        price: 499,
+        originalPrice: 699,
+        imageUrl:
+            'https://images.unsplash.com/photo-1587049352846-4a222e784d38?auto=format&fit=crop&w=900&q=80',
+        variants: const ['500 g', '1 kg'],
+        stock: 50,
+        rating: 4.8,
+        reviewCount: 73,
+        deliveryTag: '15 mins',
+        tags: const ['honey', 'organic', 'grocery'],
+        sellerId: 'seller-botanica',
+        sellerName: 'Botanica India',
+        approvalStatus: ProductApprovalStatus.approved,
+        createdAt: now.subtract(const Duration(minutes: 80)),
+      ),
+      Product(
+        id: 'mp-botanica-3',
+        name: 'Cedarwood & Amber Soy Candle',
+        brand: 'Botanica',
+        category: 'Home & Living',
+        description:
+            'Hand-poured 100% natural soy wax candle with 50-hour clean burn and wooden crackling wick.',
+        price: 649,
+        originalPrice: 999,
+        imageUrl:
+            'https://images.unsplash.com/photo-1603006905003-be475563bc59?auto=format&fit=crop&w=900&q=80',
+        variants: const ['Cedarwood', 'Lavender'],
+        stock: 32,
+        rating: 4.7,
+        reviewCount: 25,
+        deliveryTag: 'Same Day',
+        tags: const ['candle', 'home', 'decor'],
+        sellerId: 'seller-botanica',
+        sellerName: 'Botanica India',
+        approvalStatus: ProductApprovalStatus.approved,
+        createdAt: now.subtract(const Duration(minutes: 90)),
+      ),
+    ];
+
+    if (_firebaseReady) {
+      final db = FirebaseFirestore.instance;
+      // Remove all existing products first
+      final oldSnap = await db.collection('products').get();
+      final delBatch = db.batch();
+      for (final d in oldSnap.docs) {
+        delBatch.delete(d.reference);
+      }
+      await delBatch.commit();
+
+      // Seed 3 seller profiles + 10 seller-owned products (9 approved, 1 pending)
+      final seedBatch = db.batch();
+      for (final s in sellers) {
+        seedBatch.set(db.collection('users').doc(s.uid), {
+          ...s.toMap(),
+          'createdAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      }
+      for (final p in seededProducts) {
+        seedBatch.set(db.collection('products').doc(p.id), p.toMap());
+      }
+      seedBatch.set(db.collection('app_config').doc('store'), {
+        'currencyUnit': 'INR',
+        'defaultCommissionRate': _defaultCommissionRate,
+      }, SetOptions(merge: true));
+      await seedBatch.commit();
+    }
+
+    // Update local state
+    for (final s in sellers) {
+      final idx = _allUsers.indexWhere((u) => u.uid == s.uid);
+      if (idx >= 0) {
+        _allUsers[idx] = s;
+      } else {
+        _allUsers.add(s);
+      }
+    }
+    _products = List<Product>.from(seededProducts);
+    _rebuildProductIndex();
+    _cart.clear();
+    _wishlistIds.clear();
+    _persistCart();
+    _persistWishlist();
+    notifyListeners();
+  }
+
   void _persistCart() {
     final uid = _currentUser?.uid;
     if (uid == null || uid.isEmpty) return;
@@ -3452,6 +4426,8 @@ function doPost(e) {
     _ticketsSub?.cancel();
     _chatsSub?.cancel();
     _usersSub?.cancel();
+    _sellerOrdersSub?.cancel();
+    _payoutsSub?.cancel();
     _storeConfigSub?.cancel();
     super.dispose();
   }

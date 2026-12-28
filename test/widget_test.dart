@@ -1174,4 +1174,105 @@ void main() {
       expect(find.text('Hey, Kiran'), findsOneWidget);
     },
   );
+
+  test(
+    'Multi-vendor marketplace: seller approval, product moderation, commission split & payout',
+    () async {
+      final state = AppState(enableFirebase: false);
+      await state.updateCommissionSettings(
+        defaultRate: 0.10,
+        categoryRates: const {'Fashion': 0.15},
+      );
+
+      // Seed 3 approved sellers + 9 approved + 1 pending item
+      await state.replaceWithSampleSellersAndProducts();
+      expect(state.allSellers.length, 3);
+      expect(state.products.length, 9); // only approved visible to shoppers
+      expect(state.pendingApprovalProducts.length, 1);
+
+      // Admin approves the pending item -> now 10 approved items visible
+      final pendingProd = state.pendingApprovalProducts.single;
+      await state.approveProduct(pendingProd.id);
+      expect(state.products.length, 10);
+      expect(state.pendingApprovalProducts, isEmpty);
+
+      // Multi-seller checkout: 1 Tech item (10% fee) + 1 Fashion item (15% fee)
+      const addr = ShippingAddress(
+        id: 'a-mp',
+        label: 'Home',
+        fullName: 'Riya',
+        phone: '+91 98765 00001',
+        street: '10 Park St',
+        city: 'Kolkata',
+        zipCode: '700016',
+        isDefault: true,
+      );
+      await state.updateUserProfile(
+        const AppUser(
+          uid: 'buyer-1',
+          name: 'Riya',
+          email: 'riya@example.com',
+          role: AppRole.user,
+          addresses: [addr],
+        ),
+      );
+      final tech = state.products.firstWhere((p) => p.category == 'Tech & Gaming');
+      final fashion = state.products.firstWhere((p) => p.category == 'Fashion');
+      state.addToCart(tech);
+      state.addToCart(fashion);
+
+      final res = await state.placeOrder(
+        address: addr,
+        paymentMethod: 'Card',
+        expressDelivery: false,
+      );
+      expect(res.error, isNull);
+      expect(state.sellerOrders.length, 2);
+
+      final techSO = state.sellerOrders.firstWhere(
+        (o) => o.sellerId == tech.sellerId,
+      );
+      final fashionSO = state.sellerOrders.firstWhere(
+        (o) => o.sellerId == fashion.sellerId,
+      );
+      expect(techSO.id, isNot(equals(fashionSO.id)));
+      expect(techSO.commissionAmount, closeTo(tech.price * 0.10, 0.05));
+      expect(fashionSO.commissionAmount, closeTo(fashion.price * 0.15, 0.05));
+      expect(
+        state.totalPlatformCommission,
+        closeTo(techSO.commissionAmount + fashionSO.commissionAmount, 0.05),
+      );
+
+      // Seller delivers order -> payout becomes available & balance credited
+      await state.updateUserProfile(
+        const AppUser(
+          uid: 'seller-kinetix',
+          name: 'Aarav Mehta',
+          email: 'kinetix@snapmart.in',
+          role: AppRole.seller,
+          shopName: 'Kinetix Electronics',
+          sellerStatus: SellerApprovalStatus.approved,
+          sellerPendingBalance: 10000,
+        ),
+      );
+      await state.updateSellerOrderStatus(
+        techSO.id,
+        status: OrderStatus.delivered,
+      );
+      expect(state.currentUser!.sellerBalance, closeTo(techSO.sellerNetAmount, 0.05));
+
+      // Seller requests payout -> deducted from available balance
+      final payErr = await state.requestSellerPayout(
+        amount: 500,
+        upiOrBank: 'kinetix@okaxis',
+      );
+      expect(payErr, isNull);
+      expect(state.payoutRequests.length, 1);
+      expect(state.payoutRequests.first.status, PayoutStatus.pending);
+
+      // Admin marks payout paid
+      await state.markPayoutPaid(state.payoutRequests.first.id);
+      expect(state.payoutRequests.first.status, PayoutStatus.paid);
+    },
+  );
 }

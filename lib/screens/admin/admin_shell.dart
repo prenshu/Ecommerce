@@ -5,8 +5,8 @@ import '../../widgets/motion_kit.dart';
 import '../shared/profile_settings_screen.dart';
 import 'admin_dashboard_screen.dart';
 import 'admin_growth_screen.dart';
+import 'admin_marketplace_screen.dart';
 import 'admin_orders_screen.dart';
-import 'admin_products_screen.dart';
 
 class AdminShell extends StatefulWidget {
   const AdminShell({super.key});
@@ -70,7 +70,7 @@ class _AdminShellState extends State<AdminShell> {
         onGoToOrders: () => _goToOrders('All'),
         onGoToOrdersWithFilter: _goToOrders,
       ),
-      const AdminProductsScreen(),
+      const AdminMarketplaceScreen(),
       AdminOrdersScreen(
         requestedFilter: _ordersFilter,
         filterRequestId: _ordersFilterRequestId,
