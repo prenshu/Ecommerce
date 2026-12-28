@@ -925,4 +925,109 @@ void main() {
       expect(state.currentUser, isNotNull);
     },
   );
+
+  test(
+    'Reviews can be edited and deleted by owner only within 24 hours',
+    () async {
+      final state = AppState(enableFirebase: false);
+      final prod = Product(
+        id: 'p-rev-24h',
+        name: 'Minimal Mug',
+        brand: 'ClayCo',
+        category: 'Home & Living',
+        description: 'Ceramic mug',
+        price: 20,
+        imageUrl: '',
+        stock: 10,
+        reviewCount: 0,
+        rating: 0,
+        createdAt: DateTime.now(),
+      );
+      await state.upsertProduct(prod);
+
+      await state.updateUserProfile(
+        const AppUser(
+          uid: 'author-1',
+          name: 'Priya',
+          email: 'priya@example.com',
+          role: AppRole.user,
+        ),
+      );
+      await state.addProductReview(
+        productId: prod.id,
+        rating: 4,
+        comment: 'Nice mug for morning tea!',
+      );
+      final created = state.reviewsForProduct(prod.id).single;
+      expect(state.canModifyReview(created), true);
+      expect(state.liveProductFor(prod).reviewCount, 1);
+      expect(state.liveProductFor(prod).rating, 4.0);
+
+      // Edit review -> updates rating, comment, isEdited, preserves createdAt
+      final editErr = await state.updateProductReview(
+        reviewId: created.id,
+        rating: 5,
+        comment: 'Updated: absolutely love this mug!',
+        photosBase64: const ['IMG1'],
+      );
+      expect(editErr, isNull);
+      final updated = state.reviewsForProduct(prod.id).single;
+      expect(updated.isEdited, true);
+      expect(updated.rating, 5);
+      expect(updated.comment, 'Updated: absolutely love this mug!');
+      expect(updated.allPhotosBase64, ['IMG1']);
+      expect(updated.createdAt, created.createdAt);
+      expect(state.liveProductFor(prod).rating, 5.0);
+      expect(state.liveProductFor(prod).reviewCount, 1);
+
+      // Another user cannot edit or delete it
+      await state.updateUserProfile(
+        const AppUser(
+          uid: 'other-2',
+          name: 'Rohan',
+          email: 'rohan@example.com',
+          role: AppRole.user,
+        ),
+      );
+      expect(state.canModifyReview(updated), false);
+      expect(
+        await state.updateProductReview(
+          reviewId: updated.id,
+          rating: 1,
+          comment: 'Hacked review!',
+          photosBase64: const [],
+        ),
+        isNotNull,
+      );
+      expect(await state.deleteProductReview(updated.id), isNotNull);
+
+      // Switch back to author and delete within 24h
+      await state.updateUserProfile(
+        const AppUser(
+          uid: 'author-1',
+          name: 'Priya',
+          email: 'priya@example.com',
+          role: AppRole.user,
+        ),
+      );
+      final delErr = await state.deleteProductReview(updated.id);
+      expect(delErr, isNull);
+      expect(state.reviewsForProduct(prod.id), isEmpty);
+      expect(state.liveProductFor(prod).reviewCount, 0);
+
+      // Expired review (>24h old) cannot be modified
+      final oldReview = ProductReview(
+        id: 'old-1',
+        productId: prod.id,
+        userId: 'author-1',
+        userName: 'Priya',
+        rating: 5,
+        comment: 'Old review',
+        createdAt: DateTime.now().subtract(const Duration(hours: 25)),
+      );
+      expect(oldReview.isWithinEditWindow, false);
+      expect(oldReview.editTimeRemaining, Duration.zero);
+      expect(state.canModifyReview(oldReview), false);
+    },
+  );
 }

@@ -468,11 +468,15 @@ class ProductReview {
     required this.rating,
     required this.comment,
     required this.createdAt,
+    this.updatedAt,
     this.verifiedPurchase = true,
     this.helpfulCount = 0,
     this.photoBase64,
     this.photosBase64 = const [],
   });
+
+  /// Reviews can be edited or deleted by their author for 24 hours after posting.
+  static const Duration editWindow = Duration(hours: 24);
 
   final String id;
   final String productId;
@@ -481,10 +485,22 @@ class ProductReview {
   final int rating;
   final String comment;
   final DateTime createdAt;
+  final DateTime? updatedAt;
   final bool verifiedPurchase;
   final int helpfulCount;
   final String? photoBase64;
   final List<String> photosBase64;
+
+  bool get isEdited => updatedAt != null;
+
+  bool get isWithinEditWindow =>
+      DateTime.now().difference(createdAt) < editWindow;
+
+  Duration get editTimeRemaining {
+    final elapsed = DateTime.now().difference(createdAt);
+    final left = editWindow - elapsed;
+    return left.isNegative ? Duration.zero : left;
+  }
 
   /// All review images (new multi-photo list plus any legacy single photo),
   /// deduplicated and non-empty.
@@ -501,6 +517,9 @@ class ProductReview {
   }
 
   ProductReview copyWith({
+    int? rating,
+    String? comment,
+    DateTime? updatedAt,
     int? helpfulCount,
     String? photoBase64,
     List<String>? photosBase64,
@@ -510,9 +529,10 @@ class ProductReview {
       productId: productId,
       userId: userId,
       userName: userName,
-      rating: rating,
-      comment: comment,
+      rating: rating ?? this.rating,
+      comment: comment ?? this.comment,
       createdAt: createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
       verifiedPurchase: verifiedPurchase,
       helpfulCount: helpfulCount ?? this.helpfulCount,
       photoBase64: photoBase64 ?? this.photoBase64,
@@ -530,6 +550,7 @@ class ProductReview {
       'rating': rating,
       'comment': comment,
       'createdAt': createdAt.toIso8601String(),
+      if (updatedAt != null) 'updatedAt': updatedAt!.toIso8601String(),
       'verifiedPurchase': verifiedPurchase,
       'helpfulCount': helpfulCount,
       'photoBase64': combined.isNotEmpty ? combined.first : null,
@@ -553,6 +574,9 @@ class ProductReview {
       createdAt:
           DateTime.tryParse((map['createdAt'] ?? '').toString()) ??
           DateTime.now(),
+      updatedAt: map['updatedAt'] != null
+          ? DateTime.tryParse(map['updatedAt'].toString())
+          : null,
       verifiedPurchase: map['verifiedPurchase'] ?? true,
       helpfulCount: (map['helpfulCount'] as num?)?.toInt() ?? 0,
       photoBase64: legacy,

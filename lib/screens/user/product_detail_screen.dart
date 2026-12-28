@@ -156,11 +156,62 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     ).whenComplete(controller.dispose);
   }
 
-  Future<void> _showWriteReviewModal(BuildContext context, Product product) async {
-    int stars = 5;
-    final commentCtrl = TextEditingController();
+  String _formatEditWindowLeft(Duration remaining) {
+    if (remaining.inHours >= 1) {
+      return '${remaining.inHours}h left';
+    }
+    final mins = remaining.inMinutes.clamp(1, 59);
+    return '${mins}m left';
+  }
+
+  Future<void> _confirmDeleteReview(
+    BuildContext context,
+    AppState state,
+    ProductReview review,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Review?'),
+        content: const Text(
+          'Are you sure you want to delete your review? This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFEF4444),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final err = await state.deleteProductReview(review.id);
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(err ?? 'Review deleted.'),
+      ),
+    );
+  }
+
+  Future<void> _showWriteReviewModal(
+    BuildContext context,
+    Product product, {
+    ProductReview? existing,
+  }) async {
+    final isEditing = existing != null;
+    int stars = existing?.rating ?? 5;
+    final commentCtrl = TextEditingController(text: existing?.comment ?? '');
     final formKey = GlobalKey<FormState>();
-    final reviewPhotosBase64 = <String>[];
+    final reviewPhotosBase64 = <String>[...?existing?.allPhotosBase64];
     final picker = ImagePicker();
     const maxPhotos = 5;
 
@@ -185,11 +236,21 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text(
-                      'Write a Customer Review',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+                    Text(
+                      isEditing ? 'Edit Your Review' : 'Write a Customer Review',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w900,
+                      ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 4),
+                    Text(
+                      isEditing
+                          ? '${_formatEditWindowLeft(existing.editTimeRemaining)} to edit or delete this review.'
+                          : 'You can edit or delete your review within 24 hours of posting.',
+                      style: TextStyle(fontSize: 11.5, color: tokens.textMuted),
+                    ),
+                    const SizedBox(height: 10),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: List.generate(5, (i) {
@@ -304,21 +365,40 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                     ],
                     const SizedBox(height: 16),
                     BuyPrimaryButton(
-                      label: 'Post Review',
+                      label: isEditing ? 'Save Changes' : 'Post Review',
                       onPressed: () async {
                         if (!(formKey.currentState?.validate() ?? false)) return;
                         final messenger = ScaffoldMessenger.of(context);
-                        await context.read<AppState>().addProductReview(
-                              productId: product.id,
-                              rating: stars,
-                              comment: commentCtrl.text,
-                              photosBase64: List<String>.from(reviewPhotosBase64),
-                            );
-                        if (!ctx.mounted) return;
-                        Navigator.pop(ctx);
-                        messenger.showSnackBar(
-                          const SnackBar(content: Text('Thanks! Your review is live.')),
-                        );
+                        final appState = context.read<AppState>();
+                        if (isEditing) {
+                          final err = await appState.updateProductReview(
+                            reviewId: existing.id,
+                            rating: stars,
+                            comment: commentCtrl.text,
+                            photosBase64: List<String>.from(reviewPhotosBase64),
+                          );
+                          if (!ctx.mounted) return;
+                          Navigator.pop(ctx);
+                          messenger.showSnackBar(
+                            SnackBar(
+                              content: Text(err ?? 'Review updated!'),
+                            ),
+                          );
+                        } else {
+                          await appState.addProductReview(
+                            productId: product.id,
+                            rating: stars,
+                            comment: commentCtrl.text,
+                            photosBase64: List<String>.from(reviewPhotosBase64),
+                          );
+                          if (!ctx.mounted) return;
+                          Navigator.pop(ctx);
+                          messenger.showSnackBar(
+                            const SnackBar(
+                              content: Text('Thanks! Your review is live.'),
+                            ),
+                          );
+                        }
                       },
                     ),
                   ],
@@ -1210,21 +1290,60 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Text(
-                                        r.userName,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w800,
-                                          fontSize: 13,
-                                        ),
-                                      ),
-                                      if (r.verifiedPurchase)
-                                        const Text(
-                                          'Verified Purchase',
-                                          style: TextStyle(
-                                            fontSize: 10.5,
-                                            color: Color(0xFF10B981),
-                                            fontWeight: FontWeight.w700,
+                                      Row(
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              r.userName,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w800,
+                                                fontSize: 13,
+                                              ),
+                                            ),
                                           ),
+                                          if (r.isEdited) ...[
+                                            const SizedBox(width: 6),
+                                            Text(
+                                              '(edited)',
+                                              style: TextStyle(
+                                                fontSize: 10.5,
+                                                fontStyle: FontStyle.italic,
+                                                color: tokens.textMuted,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                      if (r.verifiedPurchase ||
+                                          state.canModifyReview(r))
+                                        Wrap(
+                                          spacing: 8,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [
+                                            if (r.verifiedPurchase)
+                                              const Text(
+                                                'Verified Purchase',
+                                                style: TextStyle(
+                                                  fontSize: 10.5,
+                                                  color: Color(0xFF10B981),
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            if (state.canModifyReview(r))
+                                              Text(
+                                                _formatEditWindowLeft(
+                                                  r.editTimeRemaining,
+                                                ),
+                                                style: TextStyle(
+                                                  fontSize: 10.5,
+                                                  color: tokens.buyActionColor,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                          ],
                                         ),
                                     ],
                                   ),
@@ -1273,17 +1392,58 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                               ),
                             ],
                             const SizedBox(height: 6),
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: TextButton.icon(
-                                onPressed: () =>
-                                    state.incrementHelpfulReview(r.id),
+                            Row(
+                              children: [
+                                if (state.canModifyReview(r)) ...[
+                                  TextButton.icon(
+                                    style: TextButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                    ),
+                                    onPressed: () => _showWriteReviewModal(
+                                      context,
+                                      product,
+                                      existing: r,
+                                    ),
+                                    icon: const Icon(
+                                      Icons.edit_outlined,
+                                      size: 14,
+                                    ),
+                                    label: const Text('Edit'),
+                                  ),
+                                  TextButton.icon(
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: const Color(0xFFEF4444),
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                    ),
+                                    onPressed: () => _confirmDeleteReview(
+                                      context,
+                                      state,
+                                      r,
+                                    ),
+                                    icon: const Icon(
+                                      Icons.delete_outline_rounded,
+                                      size: 15,
+                                    ),
+                                    label: const Text('Delete'),
+                                  ),
+                                ],
+                                const Spacer(),
+                                TextButton.icon(
+                                  onPressed: () =>
+                                      state.incrementHelpfulReview(r.id),
                                 icon: const Icon(
                                   Icons.thumb_up_alt_outlined,
                                   size: 14,
                                 ),
-                                label: Text('Helpful (${r.helpfulCount})'),
-                              ),
+                                  label: Text('Helpful (${r.helpfulCount})'),
+                                ),
+                              ],
                             ),
                           ],
                         ),

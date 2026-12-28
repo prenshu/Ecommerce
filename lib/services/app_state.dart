@@ -2002,31 +2002,123 @@ function doPost(e) {
       );
     }
 
-    final pIdx = _products.indexWhere((p) => p.id == productId);
-    if (pIdx >= 0) {
-      final p = _products[pIdx];
-      final prodReviews = reviewsForProduct(productId);
-      final avg = prodReviews.isEmpty
-          ? p.rating
-          : prodReviews.map((r) => r.rating).reduce((a, b) => a + b) /
-              prodReviews.length;
-      final updatedProd = p.copyWith(
-        rating: double.parse(avg.toStringAsFixed(1)),
-        reviewCount: p.reviewCount + 1,
-      );
-      _products[pIdx] = updatedProd;
-      _productsById[updatedProd.id] = updatedProd;
-      if (_firebaseReady) {
-        unawaited(
-          FirebaseFirestore.instance
-              .collection('products')
-              .doc(updatedProd.id)
-              .set(updatedProd.toMap(), SetOptions(merge: true))
-              .catchError((_) {}),
-        );
-      }
-    }
+    _recomputeProductRating(productId, countDelta: 1);
     notifyListeners();
+  }
+
+  bool canModifyReview(ProductReview review) {
+    final user = _currentUser;
+    if (user == null) return false;
+    return review.userId == user.uid && review.isWithinEditWindow;
+  }
+
+  Future<String?> updateProductReview({
+    required String reviewId,
+    required int rating,
+    required String comment,
+    required List<String> photosBase64,
+  }) async {
+    final user = _currentUser;
+    if (user == null) return 'Please sign in to edit your review.';
+    final idx = _reviews.indexWhere((r) => r.id == reviewId);
+    if (idx < 0) return 'Review not found.';
+    final existing = _reviews[idx];
+    if (existing.userId != user.uid) {
+      return 'You can only edit your own review.';
+    }
+    if (!existing.isWithinEditWindow) {
+      return 'Reviews can only be edited within 24 hours of posting.';
+    }
+
+    final cleanedPhotos = photosBase64
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toSet()
+        .toList();
+
+    final updated = ProductReview(
+      id: existing.id,
+      productId: existing.productId,
+      userId: existing.userId,
+      userName: existing.userName,
+      rating: rating,
+      comment: comment.trim(),
+      createdAt: existing.createdAt,
+      updatedAt: DateTime.now(),
+      verifiedPurchase: existing.verifiedPurchase,
+      helpfulCount: existing.helpfulCount,
+      photoBase64: cleanedPhotos.isNotEmpty ? cleanedPhotos.first : null,
+      photosBase64: cleanedPhotos,
+    );
+    _reviews[idx] = updated;
+
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('reviews')
+          .doc(updated.id)
+          .set(updated.toMap())
+          .catchError((_) {});
+    }
+    _recomputeProductRating(updated.productId, countDelta: 0);
+    notifyListeners();
+    return null;
+  }
+
+  Future<String?> deleteProductReview(String reviewId) async {
+    final user = _currentUser;
+    if (user == null) return 'Please sign in to delete your review.';
+    final idx = _reviews.indexWhere((r) => r.id == reviewId);
+    if (idx < 0) return 'Review not found.';
+    final existing = _reviews[idx];
+    if (existing.userId != user.uid) {
+      return 'You can only delete your own review.';
+    }
+    if (!existing.isWithinEditWindow) {
+      return 'Reviews can only be deleted within 24 hours of posting.';
+    }
+
+    _reviews.removeAt(idx);
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('reviews')
+          .doc(existing.id)
+          .delete()
+          .catchError((_) {});
+    }
+    _recomputeProductRating(existing.productId, countDelta: -1);
+    notifyListeners();
+    return null;
+  }
+
+  void _recomputeProductRating(String productId, {required int countDelta}) {
+    final pIdx = _products.indexWhere((p) => p.id == productId);
+    if (pIdx < 0) return;
+    final p = _products[pIdx];
+    final prodReviews = reviewsForProduct(productId);
+    final avg = prodReviews.isEmpty
+        ? (countDelta < 0 ? 0.0 : p.rating)
+        : prodReviews.map((r) => r.rating).reduce((a, b) => a + b) /
+            prodReviews.length;
+    final nextRating = double.parse(avg.toStringAsFixed(1));
+    final nextCount = (p.reviewCount + countDelta).clamp(0, 999999);
+    final updatedProd = p.copyWith(
+      rating: nextRating,
+      reviewCount: nextCount,
+    );
+    _products[pIdx] = updatedProd;
+    _productsById[updatedProd.id] = updatedProd;
+    if (_firebaseReady) {
+      unawaited(
+        FirebaseFirestore.instance
+            .collection('products')
+            .doc(updatedProd.id)
+            .set({
+              'rating': nextRating,
+              'reviewCount': nextCount,
+            }, SetOptions(merge: true))
+            .catchError((_) {}),
+      );
+    }
   }
 
   void incrementHelpfulReview(String reviewId) {
