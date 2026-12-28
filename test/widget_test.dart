@@ -11,6 +11,7 @@ import 'package:ecommerce/screens/shared/profile_settings_screen.dart';
 import 'package:ecommerce/screens/user/home_screen.dart';
 import 'package:ecommerce/screens/user/search_screen.dart';
 import 'package:ecommerce/screens/user/support_screen.dart';
+import 'package:ecommerce/screens/user/user_shell.dart';
 import 'package:ecommerce/services/app_state.dart';
 import 'package:ecommerce/services/catalog_50.dart';
 import 'package:ecommerce/services/invoice_pdf.dart';
@@ -1116,6 +1117,61 @@ void main() {
       // Build PDF receipt with wallet line item
       final pdfBytes = await buildOrderInvoicePdf(o2, storeName: 'SnapMart');
       expect(String.fromCharCodes(pdfBytes.take(5)), '%PDF-');
+    },
+  );
+
+  testWidgets(
+    'UserShell back navigation walks tab history and prompts Exit on Home',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final state = AppState(enableFirebase: false);
+      await state.updateUserProfile(
+        const AppUser(
+          uid: 'nav-user',
+          name: 'Kiran',
+          email: 'kiran@example.com',
+          role: AppRole.user,
+        ),
+      );
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: state,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(StoreThemeStyle.softMinimalistClay, false),
+            home: const UserShell(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Home -> Wishlist -> Profile
+      await tester.tap(find.text('Wishlist'));
+      await tester.pumpAndSettle();
+      expect(find.text('Saved Wishlist'), findsOneWidget);
+
+      await tester.tap(find.text('Profile'));
+      await tester.pumpAndSettle();
+      expect(find.text('Appearance & Theme Studio'), findsOneWidget);
+
+      // Back -> returns to Wishlist
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Saved Wishlist'), findsOneWidget);
+
+      // Back -> returns to Home
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Hey, Kiran'), findsOneWidget);
+
+      // Back on Home -> shows Exit SnapMart? dialog; Cancel stays in app
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Exit SnapMart?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('Exit SnapMart?'), findsNothing);
+      expect(find.text('Hey, Kiran'), findsOneWidget);
     },
   );
 }

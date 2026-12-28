@@ -1,13 +1,41 @@
 import 'dart:convert';
-import 'dart:typed_data';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../models/models.dart';
 import '../services/app_state.dart';
 import '../theme/app_theme.dart';
 import 'motion_kit.dart';
+
+/// Asks the user for confirmation before exiting the app from the Home screen.
+Future<void> showExitAppDialog(BuildContext context) async {
+  final shouldExit = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Exit SnapMart?'),
+      content: const Text('Are you sure you want to exit the app?'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFFEF4444),
+            foregroundColor: Colors.white,
+          ),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Exit'),
+        ),
+      ],
+    ),
+  );
+  if (shouldExit == true) {
+    await SystemNavigator.pop();
+  }
+}
 
 /// Bespoke vector SnapMart emblem: rounded squircle + shopping bag + snap bolt.
 class SnapMartLogo extends StatelessWidget {

@@ -284,7 +284,14 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
     final walletApplied = _useWallet ? state.previewWalletUsage(total) : 0.0;
     final amountDue = (total - walletApplied).clamp(0.0, double.infinity);
 
-    return Scaffold(
+    return PopScope(
+      canPop: !_inCheckout,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _inCheckout) {
+          setState(() => _inCheckout = false);
+        }
+      },
+      child: Scaffold(
       appBar: AppBar(
         title: Text(_inCheckout ? 'Secure Checkout' : 'Your Bag (${state.cartCount})'),
         leading: IconButton(
@@ -349,6 +356,7 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
                         ),
                 ),
         ],
+      ),
       ),
     );
   }

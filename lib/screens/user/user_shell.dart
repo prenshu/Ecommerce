@@ -24,14 +24,63 @@ class UserShell extends StatefulWidget {
 
 class _UserShellState extends State<UserShell> {
   int _tabIndex = 0;
+  final List<int> _tabHistory = [];
+  bool _exitDialogOpen = false;
   bool _searchVoice = false;
   bool _searchImage = false;
   int _searchKeyCounter = 0;
   bool _searchHasQuery = false;
   int _searchClearNonce = 0;
 
+  void _selectTab(int target, {bool resetSearchModes = false}) {
+    if (_tabIndex == target) return;
+    setState(() {
+      if (resetSearchModes && target == 1) {
+        _searchVoice = false;
+        _searchImage = false;
+      }
+      if (target == 0) {
+        _tabHistory.clear();
+      } else {
+        _tabHistory.remove(target);
+        _tabHistory.add(_tabIndex);
+      }
+      _tabIndex = target;
+    });
+  }
+
+  Future<void> _handleBackPress() async {
+    // 1. If searching on the Search tab, clear search first
+    if (_tabIndex == 1 && _searchHasQuery) {
+      setState(() {
+        _searchClearNonce++;
+        _searchHasQuery = false;
+      });
+      return;
+    }
+    // 2. Pop back through previously visited tabs
+    if (_tabHistory.isNotEmpty) {
+      setState(() => _tabIndex = _tabHistory.removeLast());
+      return;
+    }
+    // 3. Always return to Home tab before offering to exit
+    if (_tabIndex != 0) {
+      setState(() => _tabIndex = 0);
+      return;
+    }
+    // 4. Already on Home -> confirm before exiting app
+    if (_exitDialogOpen) return;
+    _exitDialogOpen = true;
+    await showExitAppDialog(context);
+    _exitDialogOpen = false;
+  }
+
   void _openSearch({bool startVoice = false, bool startImage = false}) {
     setState(() {
+      if (_tabIndex != 1) {
+        _tabHistory.remove(1);
+        _tabHistory.add(_tabIndex);
+      }
       _searchVoice = startVoice;
       _searchImage = startImage;
       _searchKeyCounter++;
@@ -44,7 +93,7 @@ class _UserShellState extends State<UserShell> {
       MotionRoute.slideFade(
         CartCheckoutScreen(
           onOrderPlaced: () {
-            if (mounted) setState(() => _tabIndex = 2);
+            if (mounted) _selectTab(2);
           },
         ),
       ),
@@ -103,7 +152,7 @@ class _UserShellState extends State<UserShell> {
                         onTap: () {
                           Navigator.pop(ctx);
                           if (n.orderId != null) {
-                            setState(() => _tabIndex = 2);
+                            _selectTab(2);
                           }
                         },
                       );
@@ -141,7 +190,7 @@ class _UserShellState extends State<UserShell> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final target = state.consumeRequestedUserTab();
         if (target != null && mounted && _tabIndex != target) {
-          setState(() => _tabIndex = target);
+          _selectTab(target);
         }
       });
     }
@@ -184,18 +233,11 @@ class _UserShellState extends State<UserShell> {
       ProfileSettingsScreen(onOpenSupport: _openSupport),
     ];
 
-    final shouldClearSearchOnBack = _tabIndex == 1 && _searchHasQuery;
-
     return PopScope(
-      canPop: !shouldClearSearchOnBack,
+      canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        if (_tabIndex == 1 && _searchHasQuery) {
-          setState(() {
-            _searchClearNonce++;
-            _searchHasQuery = false;
-          });
-        }
+        _handleBackPress();
       },
       child: Scaffold(
       body: Stack(
@@ -216,7 +258,7 @@ class _UserShellState extends State<UserShell> {
             child: PushNotificationOverlay(
               onTapBanner: (n) {
                 if (n.orderId != null) {
-                  setState(() => _tabIndex = 2);
+                  _selectTab(2);
                 }
               },
             ),
@@ -312,16 +354,7 @@ class _UserShellState extends State<UserShell> {
                 child: SlidingPillNavBar(
                   key: const ValueKey('user-sliding-nav'),
                   selectedIndex: _tabIndex,
-                  onTap: (i) {
-                    if (_tabIndex == i) return;
-                    setState(() {
-                      if (i == 1) {
-                        _searchVoice = false;
-                        _searchImage = false;
-                      }
-                      _tabIndex = i;
-                    });
-                  },
+                  onTap: (i) => _selectTab(i, resetSearchModes: true),
                   items: [
                     const NavPillItem(
                       icon: Icons.home_outlined,

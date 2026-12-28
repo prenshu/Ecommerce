@@ -17,11 +17,45 @@ class AdminShell extends StatefulWidget {
 
 class _AdminShellState extends State<AdminShell> {
   int _tabIndex = 0;
+  final List<int> _tabHistory = [];
+  bool _exitDialogOpen = false;
   String _ordersFilter = 'All';
   int _ordersFilterRequestId = 0;
 
+  void _selectTab(int target) {
+    if (_tabIndex == target) return;
+    setState(() {
+      if (target == 0) {
+        _tabHistory.clear();
+      } else {
+        _tabHistory.remove(target);
+        _tabHistory.add(_tabIndex);
+      }
+      _tabIndex = target;
+    });
+  }
+
+  Future<void> _handleBackPress() async {
+    if (_tabHistory.isNotEmpty) {
+      setState(() => _tabIndex = _tabHistory.removeLast());
+      return;
+    }
+    if (_tabIndex != 0) {
+      setState(() => _tabIndex = 0);
+      return;
+    }
+    if (_exitDialogOpen) return;
+    _exitDialogOpen = true;
+    await showExitAppDialog(context);
+    _exitDialogOpen = false;
+  }
+
   void _goToOrders([String filter = 'All']) {
     setState(() {
+      if (_tabIndex != 2) {
+        _tabHistory.remove(2);
+        _tabHistory.add(_tabIndex);
+      }
       _ordersFilter = filter;
       _ordersFilterRequestId++;
       _tabIndex = 2;
@@ -32,7 +66,7 @@ class _AdminShellState extends State<AdminShell> {
   Widget build(BuildContext context) {
     final pages = [
       AdminDashboardScreen(
-        onGoToProducts: () => setState(() => _tabIndex = 1),
+        onGoToProducts: () => _selectTab(1),
         onGoToOrders: () => _goToOrders('All'),
         onGoToOrdersWithFilter: _goToOrders,
       ),
@@ -45,7 +79,13 @@ class _AdminShellState extends State<AdminShell> {
       const ProfileSettingsScreen(),
     ];
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        _handleBackPress();
+      },
+      child: Scaffold(
       body: Stack(
         children: [
           const Positioned.fill(
@@ -71,9 +111,7 @@ class _AdminShellState extends State<AdminShell> {
                 borderRadius: 24,
                 child: SlidingPillNavBar(
                   selectedIndex: _tabIndex,
-                  onTap: (i) {
-                    if (_tabIndex != i) setState(() => _tabIndex = i);
-                  },
+                  onTap: _selectTab,
                   iconSize: 20,
                   labelFontSize: 10.5,
                   items: const [
@@ -108,6 +146,7 @@ class _AdminShellState extends State<AdminShell> {
             ),
           ),
         ],
+      ),
       ),
     );
   }
