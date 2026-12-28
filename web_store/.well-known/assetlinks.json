@@ -5,7 +5,8 @@
       "namespace": "android_app",
       "package_name": "com.example.ecommerce",
       "sha256_cert_fingerprints": [
-        "BA:69:E3:E4:CE:2F:69:82:DC:E1:0F:37:BD:B4:7C:AC:AF:4B:3C:EA:AE:B1:B5:B1:E1:52:8C:48:D4:71:44:B8"
+        "BA:69:E3:E4:CE:2F:69:82:DC:E1:0F:37:BD:B4:7C:AC:AF:4B:3C:EA:AE:B1:B5:B1:E1:52:8C:48:D4:71:44:B8",
+        "8A:1A:82:5F:38:F7:E3:6B:EB:39:39:73:A2:E0:CF:E8:51:10:E6:0E:9D:0C:0A:F1:72:58:C1:CF:2B:57:A3:58"
       ]
     }
   }

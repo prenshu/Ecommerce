@@ -509,6 +509,49 @@ class ProductVisual extends StatelessWidget {
     }
   }
 
+  static Widget buildImageRef(
+    String rawRef, {
+    required BoxFit fit,
+    required double borderRadius,
+    required Widget fallback,
+  }) {
+    final ref = rawRef.trim();
+    if (ref.isEmpty) return fallback;
+    if (ref.startsWith('data:image')) {
+      final commaIdx = ref.indexOf(',');
+      if (commaIdx != -1) {
+        final b64 = ref.substring(commaIdx + 1);
+        final bytes = _decodeCached(b64);
+        if (bytes != null) {
+          return Image.memory(
+            bytes,
+            fit: fit,
+            gaplessPlayback: true,
+            filterQuality: FilterQuality.low,
+          );
+        }
+      }
+      return fallback;
+    }
+    return Image.network(
+      ref,
+      fit: fit,
+      gaplessPlayback: true,
+      filterQuality: FilterQuality.low,
+      loadingBuilder: (context, child, progress) {
+        return SkeletonHandoff(
+          isLoading: progress != null,
+          duration: const Duration(milliseconds: 220),
+          skeleton: SizedBox.expand(
+            child: ShimmerBox(borderRadius: borderRadius),
+          ),
+          child: SizedBox.expand(child: child),
+        );
+      },
+      errorBuilder: (_, _, _) => fallback,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.storeTokens;
@@ -526,22 +569,11 @@ class ProductVisual extends StatelessWidget {
             )
           : _fallbackIcon(product.category);
     } else if (product.imageUrl.isNotEmpty) {
-      image = Image.network(
+      image = buildImageRef(
         product.imageUrl,
         fit: fit,
-        gaplessPlayback: true,
-        filterQuality: FilterQuality.low,
-        loadingBuilder: (context, child, progress) {
-          return SkeletonHandoff(
-            isLoading: progress != null,
-            duration: const Duration(milliseconds: 240),
-            skeleton: SizedBox.expand(
-              child: ShimmerBox(borderRadius: borderRadius),
-            ),
-            child: SizedBox.expand(child: child),
-          );
-        },
-        errorBuilder: (_, _, _) => _fallbackIcon(product.category),
+        borderRadius: borderRadius,
+        fallback: _fallbackIcon(product.category),
       );
     } else {
       image = _fallbackIcon(product.category);
@@ -841,10 +873,7 @@ class ProductCard extends StatelessWidget {
             child: Stack(
               children: [
                 Positioned.fill(
-                  child: Hero(
-                    tag: '$heroPrefix-${product.id}',
-                    child: ProductVisual(product: product, borderRadius: 12),
-                  ),
+                  child: ProductVisual(product: product, borderRadius: 12),
                 ),
                 // Delivery pill
                 Positioned(
@@ -1076,13 +1105,36 @@ class ProductCard extends StatelessWidget {
                   ],
                 ),
               ),
-              BuyPrimaryButton(
-                label: product.stock > 0 ? 'Add' : 'Out',
-                icon: product.stock > 0 ? Icons.add_shopping_cart_rounded : null,
-                compact: true,
-                onPressed: product.stock > 0
-                    ? () => state.addToCart(product)
-                    : null,
+              Builder(
+                builder: (btnCtx) {
+                  final hasMultipleVariants = product.variants.length > 1;
+                  return BuyPrimaryButton(
+                    label: product.stock <= 0
+                        ? 'Out'
+                        : (hasMultipleVariants ? 'Select' : 'Add'),
+                    icon: product.stock > 0 && !hasMultipleVariants
+                        ? Icons.add_shopping_cart_rounded
+                        : null,
+                    compact: true,
+                    onPressed: product.stock > 0
+                        ? () {
+                            if (hasMultipleVariants) {
+                              onTap();
+                              return;
+                            }
+                            FlyToBag.launch(
+                              fromContext: btnCtx,
+                              ringColor: tokens.buyActionColor,
+                              visual: ProductVisual(
+                                product: product,
+                                borderRadius: 12,
+                              ),
+                            );
+                            state.addToCart(product, showPopup: false);
+                          }
+                        : null,
+                  );
+                },
               ),
             ],
           ),
@@ -1509,79 +1561,63 @@ class AddedToCartPopupOverlay extends StatelessWidget {
 
     return IgnorePointer(
       ignoring: data == null,
-      child: AnimatedSlide(
-        offset: data == null ? const Offset(0, 1.35) : Offset.zero,
-        duration: const Duration(milliseconds: 420),
-        curve: Curves.easeOutBack,
-        child: AnimatedOpacity(
-          opacity: data == null ? 0 : 1,
-          duration: const Duration(milliseconds: 240),
-          child: data == null
-              ? const SizedBox.shrink()
-              : SafeArea(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(16, 0, 16, bottomOffset),
-                    child: Align(
-                      alignment: Alignment.bottomCenter,
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: SafeArea(
+          bottom: false,
+          child: AnimatedSlide(
+            offset: data == null ? const Offset(0, -1.35) : Offset.zero,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOutCubic,
+            child: AnimatedOpacity(
+              opacity: data == null ? 0 : 1,
+              duration: const Duration(milliseconds: 200),
+              child: data == null
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 460),
-                        child: GlassContainer(
-                          borderRadius: 22,
-                          padding: const EdgeInsets.all(10),
+                        constraints: const BoxConstraints(maxWidth: 420),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: tokens.surfaceCard.withValues(alpha: 0.96),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: tokens.borderColor,
+                              width: tokens.isBrutalist ? 1.8 : 1.0,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.14),
+                                blurRadius: 18,
+                                offset: const Offset(0, 6),
+                              ),
+                            ],
+                          ),
                           child: Row(
                             children: [
-                              Stack(
-                                clipBehavior: Clip.none,
-                                children: [
-                                  SizedBox(
-                                    width: 52,
-                                    height: 52,
-                                    child: ProductVisual(
-                                      product: data.product,
-                                      borderRadius: 12,
-                                    ),
-                                  ),
-                                  Positioned(
-                                    right: -4,
-                                    bottom: -4,
-                                    child: TweenAnimationBuilder<double>(
-                                      key: ValueKey(data.id),
-                                      tween: Tween(begin: 0.2, end: 1.0),
-                                      duration: const Duration(
-                                        milliseconds: 420,
-                                      ),
-                                      curve: Curves.elasticOut,
-                                      builder: (_, scale, child) =>
-                                          Transform.scale(
-                                        scale: scale,
-                                        child: child,
-                                      ),
-                                      child: Container(
-                                        padding: const EdgeInsets.all(3),
-                                        decoration: const BoxDecoration(
-                                          color: Color(0xFF10B981),
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: const Icon(
-                                          Icons.check_rounded,
-                                          size: 12,
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                              SizedBox(
+                                width: 40,
+                                height: 40,
+                                child: ProductVisual(
+                                  product: data.product,
+                                  borderRadius: 10,
+                                ),
                               ),
-                              const SizedBox(width: 12),
+                              const SizedBox(width: 10),
                               Expanded(
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     const Text(
-                                      'Added to your bag',
+                                      'Added to bag',
                                       style: TextStyle(
-                                        fontSize: 11,
+                                        fontSize: 10.5,
                                         fontWeight: FontWeight.w800,
                                         color: Color(0xFF10B981),
                                       ),
@@ -1591,17 +1627,17 @@ class AddedToCartPopupOverlay extends StatelessWidget {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        fontSize: 13.5,
+                                        fontSize: 13,
                                         fontWeight: FontWeight.w800,
                                         color: tokens.textPrimary,
                                       ),
                                     ),
                                     Text(
-                                      '${data.variant} • Qty ${data.quantity} • ${state.formatPrice(data.product.price * data.quantity)}',
+                                      '${data.variant} • ${state.formatPrice(data.product.price * data.quantity)}',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        fontSize: 11.5,
+                                        fontSize: 11,
                                         fontWeight: FontWeight.w600,
                                         color: tokens.textMuted,
                                       ),
@@ -1609,9 +1645,9 @@ class AddedToCartPopupOverlay extends StatelessWidget {
                                   ],
                                 ),
                               ),
-                              const SizedBox(width: 8),
+                              const SizedBox(width: 6),
                               BuyPrimaryButton(
-                                label: 'Cart (${data.totalCartCount})',
+                                label: 'View (${data.totalCartCount})',
                                 compact: true,
                                 onPressed: () {
                                   state.dismissCartPopup();
@@ -1620,11 +1656,16 @@ class AddedToCartPopupOverlay extends StatelessWidget {
                               ),
                               IconButton(
                                 visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 28,
+                                  minHeight: 28,
+                                ),
                                 tooltip: 'Dismiss',
                                 onPressed: state.dismissCartPopup,
                                 icon: Icon(
                                   Icons.close_rounded,
-                                  size: 18,
+                                  size: 16,
                                   color: tokens.textMuted,
                                 ),
                               ),
@@ -1633,8 +1674,8 @@ class AddedToCartPopupOverlay extends StatelessWidget {
                         ),
                       ),
                     ),
-                  ),
-                ),
+            ),
+          ),
         ),
       ),
     );

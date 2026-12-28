@@ -30,21 +30,46 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final _heroController = PageController(viewportFraction: 0.92);
+  final _scrollController = ScrollController();
+  final _showScrollTop = ValueNotifier<bool>(false);
   int _heroPage = 0;
   String _selectedCategory = 'All';
 
   @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final shouldShow = _scrollController.offset > 420;
+    if (_showScrollTop.value != shouldShow) {
+      _showScrollTop.value = shouldShow;
+    }
+  }
+
+  @override
   void dispose() {
+    _scrollController
+      ..removeListener(_onScroll)
+      ..dispose();
+    _showScrollTop.dispose();
     _heroController.dispose();
     super.dispose();
   }
 
-  void _openProduct(Product p) {
-    Navigator.of(context).push(
-      MotionRoute.slideFade(
-        ProductDetailScreen(product: p, heroPrefix: 'home'),
-      ),
-    );
+  void _openProduct(Product p, [BuildContext? sourceContext]) {
+    final route = sourceContext != null
+        ? MotionRoute.containerMorph(
+            sourceContext: sourceContext,
+            startRadius: context.storeTokens.cardRadius,
+            page: ProductDetailScreen(product: p, heroPrefix: 'home'),
+          )
+        : MotionRoute.slideFade(
+            ProductDetailScreen(product: p, heroPrefix: 'home'),
+          );
+    Navigator.of(context).push(route);
   }
 
   @override
@@ -73,40 +98,63 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return SafeArea(
       bottom: false,
-      child: CustomScrollView(
-      physics: const BouncingScrollPhysics(),
-      slivers: [
+      child: Stack(
+        children: [
+          CustomScrollView(
+            controller: _scrollController,
+            physics: const BouncingScrollPhysics(
+              parent: AlwaysScrollableScrollPhysics(),
+            ),
+            slivers: [
         // Top Header
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
             child: Row(
               children: [
-                const SnapMartLogo(size: 40),
+                TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0.72, end: 1.0),
+                  duration: const Duration(milliseconds: 520),
+                  curve: Curves.easeOutBack,
+                  builder: (_, s, c) => Transform.scale(scale: s, child: c),
+                  child: const SnapMartLogo(size: 40),
+                ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        state.storeName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: tokens.secondaryAccent,
-                        ),
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0.0, end: 1.0),
+                    duration: const Duration(milliseconds: 420),
+                    curve: Curves.easeOutCubic,
+                    builder: (_, t, c) => Opacity(
+                      opacity: t,
+                      child: Transform.translate(
+                        offset: Offset((1 - t) * 14, 0),
+                        child: c,
                       ),
-                      Text(
-                        'Hey, ${user?.name.split(' ').first ?? 'Shopper'}',
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w900,
-                          color: tokens.textPrimary,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          state.storeName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.secondaryAccent,
+                          ),
                         ),
-                      ),
-                    ],
+                        Text(
+                          'Hey, ${user?.name.split(' ').first ?? 'Shopper'}',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w900,
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 // Notifications bell
@@ -123,14 +171,16 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 // Live Cart bag icon with numeric badge
-                IconButton(
-                  tooltip: 'Shopping Bag',
-                  onPressed: widget.onOpenCart,
-                  icon: AnimatedNumericBadge(
-                    count: state.cartCount,
-                    child: Icon(
-                      Icons.shopping_bag_outlined,
-                      color: tokens.textPrimary,
+                FlyToBagTarget(
+                  child: IconButton(
+                    tooltip: 'Shopping Bag',
+                    onPressed: widget.onOpenCart,
+                    icon: AnimatedNumericBadge(
+                      count: state.cartCount,
+                      child: Icon(
+                        Icons.shopping_bag_outlined,
+                        color: tokens.textPrimary,
+                      ),
                     ),
                   ),
                 ),
@@ -199,10 +249,19 @@ class _HomeScreenState extends State<HomeScreen> {
                               _heroController.position.haveDimensions) {
                             offset = (_heroController.page ?? _heroPage.toDouble()) - i;
                           }
-                          final scale = (1 - offset.abs() * 0.06).clamp(0.92, 1.0);
-                          return Transform.scale(
-                            scale: scale,
-                            child: child,
+                          final dist = offset.abs().clamp(0.0, 1.0);
+                          final scale = (1 - dist * 0.08).clamp(0.90, 1.0);
+                          final dy = dist * 8.0;
+                          final opacity = (1 - dist * 0.22).clamp(0.75, 1.0);
+                          return Opacity(
+                            opacity: opacity,
+                            child: Transform(
+                              alignment: Alignment.center,
+                              transform: Matrix4.identity()
+                                ..translateByDouble(0.0, dy, 0.0, 1.0)
+                                ..scaleByDouble(scale, scale, 1.0, 1.0),
+                              child: child,
+                            ),
                           );
                         },
                         child: Padding(
@@ -298,7 +357,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                         BuyPrimaryButton(
                                           label: banner != null
                                               ? 'Explore'
-                                              : 'Buy Now',
+                                              : (item!.variants.length > 1
+                                                  ? 'Choose'
+                                                  : 'Buy Now'),
                                           compact: true,
                                           onPressed: () {
                                             if (banner != null) {
@@ -307,8 +368,15 @@ class _HomeScreenState extends State<HomeScreen> {
                                                     banner.targetCategory,
                                               );
                                             } else if (item != null) {
-                                              state.addToCart(item);
-                                              widget.onOpenCart();
+                                              if (item.variants.length > 1) {
+                                                _openProduct(item);
+                                              } else {
+                                                state.addToCart(
+                                                  item,
+                                                  showPopup: false,
+                                                );
+                                                widget.onOpenCart();
+                                              }
                                             }
                                           },
                                         ),
@@ -383,15 +451,19 @@ class _HomeScreenState extends State<HomeScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 child: Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(9),
-                      decoration: BoxDecoration(
-                        color: tokens.ratingBadgeColor.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        Icons.local_fire_department_rounded,
-                        color: tokens.ratingBadgeColor,
+                    PulsingBeacon(
+                      size: 44,
+                      color: tokens.ratingBadgeColor,
+                      child: Container(
+                        padding: const EdgeInsets.all(9),
+                        decoration: BoxDecoration(
+                          color: tokens.ratingBadgeColor.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(
+                          Icons.local_fire_department_rounded,
+                          color: tokens.ratingBadgeColor,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -454,24 +526,32 @@ class _HomeScreenState extends State<HomeScreen> {
               itemBuilder: (_, i) {
                 final cat = state.categories[i];
                 final selected = _selectedCategory == cat;
-                return ChoiceChip(
-                  label: Text(
-                    cat,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: selected
-                          ? tokens.buyActionForeground
-                          : tokens.textPrimary,
+                return AnimatedScale(
+                  scale: selected ? 1.05 : 1.0,
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOutBack,
+                  child: ChoiceChip(
+                    label: Text(
+                      cat,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: selected
+                            ? tokens.buyActionForeground
+                            : tokens.textPrimary,
+                      ),
                     ),
+                    selected: selected,
+                    selectedColor: tokens.buyActionColor,
+                    backgroundColor: tokens.surfaceCard,
+                    side: BorderSide(
+                      color: selected ? tokens.buyActionColor : tokens.borderColor,
+                      width: tokens.borderWidth,
+                    ),
+                    onSelected: (_) {
+                      HapticFeedback.selectionClick();
+                      setState(() => _selectedCategory = cat);
+                    },
                   ),
-                  selected: selected,
-                  selectedColor: tokens.buyActionColor,
-                  backgroundColor: tokens.surfaceCard,
-                  side: BorderSide(
-                    color: selected ? tokens.buyActionColor : tokens.borderColor,
-                    width: tokens.borderWidth,
-                  ),
-                  onSelected: (_) => setState(() => _selectedCategory = cat),
                 );
               },
             ),
@@ -487,14 +567,22 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SnapMartLogo(size: 40),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(
-                    _selectedCategory == 'All'
-                        ? 'Curated For You (${filtered.length})'
-                        : '$_selectedCategory (${filtered.length})',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w900,
-                      color: tokens.textPrimary,
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 240),
+                    layoutBuilder: (cur, prev) => Stack(
+                      alignment: Alignment.centerLeft,
+                      children: [...prev, ?cur],
+                    ),
+                    child: Text(
+                      _selectedCategory == 'All'
+                          ? 'Curated For You (${filtered.length})'
+                          : '$_selectedCategory (${filtered.length})',
+                      key: ValueKey('$_selectedCategory-${filtered.length}'),
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w900,
+                        color: tokens.textPrimary,
+                      ),
                     ),
                   ),
                 ),
@@ -566,12 +654,14 @@ class _HomeScreenState extends State<HomeScreen> {
               delegate: SliverChildBuilderDelegate(
                 (context, index) {
                   final product = filtered[index];
-                  return StaggeredFadeSlide(
+                  return ScrollWaveCard(
                     index: index,
-                    child: ProductCard(
-                      product: product,
-                      heroPrefix: 'home',
-                      onTap: () => _openProduct(product),
+                    child: Builder(
+                      builder: (cardCtx) => ProductCard(
+                        product: product,
+                        heroPrefix: 'home',
+                        onTap: () => _openProduct(product, cardCtx),
+                      ),
                     ),
                   );
                 },
@@ -580,6 +670,67 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
       ],
+      ),
+          AnimatedPositioned(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            left: 16,
+            bottom: state.comparedProducts.isNotEmpty ? 152 : 94,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: _showScrollTop,
+              builder: (_, show, _) => IgnorePointer(
+                ignoring: !show,
+                child: AnimatedScale(
+                  scale: show ? 1.0 : 0.6,
+                  duration: const Duration(milliseconds: 240),
+                  curve: Curves.easeOutBack,
+                  child: AnimatedOpacity(
+                    opacity: show ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 180),
+                    child: GestureDetector(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        if (_scrollController.hasClients) {
+                          _scrollController.animateTo(
+                            0,
+                            duration: const Duration(milliseconds: 520),
+                            curve: Curves.easeOutCubic,
+                          );
+                        }
+                      },
+                      child: GlassContainer(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                        borderRadius: 20,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.arrow_upward_rounded,
+                              size: 16,
+                              color: tokens.textPrimary,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Top',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: tokens.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

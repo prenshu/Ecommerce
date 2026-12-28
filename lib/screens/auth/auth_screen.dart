@@ -210,13 +210,18 @@ class _AuthScreenState extends State<AuthScreen>
                               ],
                             ),
                           ),
-                          IconButton(
-                            tooltip: 'Toggle Light/Dark Mode',
-                            onPressed: () => state.toggleDarkMode(),
-                            icon: Icon(
-                              state.isDarkMode
-                                  ? Icons.light_mode_rounded
-                                  : Icons.dark_mode_rounded,
+                          Builder(
+                            builder: (btnCtx) => IconButton(
+                              tooltip: 'Toggle Light/Dark Mode',
+                              onPressed: () => ThemeRevealScope.toggleWithReveal(
+                                originContext: btnCtx,
+                                toggleTheme: () => state.toggleDarkMode(),
+                              ),
+                              icon: Icon(
+                                state.isDarkMode
+                                    ? Icons.light_mode_rounded
+                                    : Icons.dark_mode_rounded,
+                              ),
                             ),
                           ),
                         ],

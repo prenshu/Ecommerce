@@ -851,19 +851,26 @@ class _SearchScreenState extends State<SearchScreen> {
                     itemCount: results.length,
                     itemBuilder: (_, i) {
                       final product = results[i];
-                      return ProductCard(
-                        product: product,
-                        heroPrefix: 'search',
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MotionRoute.slideFade(
-                              ProductDetailScreen(
-                                product: product,
-                                heroPrefix: 'search',
-                              ),
-                            ),
-                          );
-                        },
+                      return ScrollWaveCard(
+                        index: i,
+                        child: Builder(
+                          builder: (cardCtx) => ProductCard(
+                            product: product,
+                            heroPrefix: 'search',
+                            onTap: () {
+                              Navigator.of(context).push(
+                                MotionRoute.containerMorph(
+                                  sourceContext: cardCtx,
+                                  startRadius: context.storeTokens.cardRadius,
+                                  page: ProductDetailScreen(
+                                    product: product,
+                                    heroPrefix: 'search',
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
                       );
                     },
                   ),

@@ -51,11 +51,9 @@ class _AdminShellState extends State<AdminShell> {
           const Positioned.fill(
             child: FloatingAmbientBackdrop(subtle: true),
           ),
-          IndexedStack(
+          DirectionalTabStack(
             index: _tabIndex,
-            children: [
-              for (final p in pages) RepaintBoundary(child: p),
-            ],
+            children: pages,
           ),
           const Positioned(
             top: 0,

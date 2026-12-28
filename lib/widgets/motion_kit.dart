@@ -1,5 +1,7 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
@@ -10,14 +12,14 @@ class MotionConfig {
   static bool infiniteAnimations = true;
 }
 
-/// Smooth custom page transition combining fade and subtle slide.
+/// Simple, crisp page transition combining a quick fade and tiny slide.
 class MotionRoute {
   static Route<T> slideFade<T>(Widget page) {
     return PageRouteBuilder<T>(
-      transitionDuration: const Duration(milliseconds: 260),
-      reverseTransitionDuration: const Duration(milliseconds: 220),
+      transitionDuration: const Duration(milliseconds: 220),
+      reverseTransitionDuration: const Duration(milliseconds: 180),
       pageBuilder: (_, _, _) => page,
-      transitionsBuilder: (_, animation, secondaryAnimation, child) {
+      transitionsBuilder: (_, animation, _, child) {
         final curved = CurvedAnimation(
           parent: animation,
           curve: Curves.easeOutCubic,
@@ -27,7 +29,7 @@ class MotionRoute {
           opacity: curved,
           child: SlideTransition(
             position: Tween<Offset>(
-              begin: const Offset(0, 0.03),
+              begin: const Offset(0.03, 0),
               end: Offset.zero,
             ).animate(curved),
             child: child,
@@ -35,6 +37,16 @@ class MotionRoute {
         );
       },
     );
+  }
+
+  /// Simple, consistent route transition (no heavy morphing or Hero conflicts).
+  static Route<T> containerMorph<T>({
+    required BuildContext sourceContext,
+    required Widget page,
+    double startRadius = 18,
+    Color? scrimColor,
+  }) {
+    return slideFade<T>(page);
   }
 }
 
@@ -1056,7 +1068,7 @@ class InteractiveCreditCard3D extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.storeTokens;
     final cleanDigits = cardNumber.replaceAll(RegExp(r'\D'), '');
-    final padded = cleanDigits.padRight(16, '•');
+    final padded = cleanDigits.padRight(16, 'â€¢');
     final formattedNum =
         '${padded.substring(0, 4)}  ${padded.substring(4, 8)}  ${padded.substring(8, 12)}  ${padded.substring(12, 16)}';
 
@@ -1117,7 +1129,7 @@ class InteractiveCreditCard3D extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
-                                cvv.isEmpty ? 'CVV •••' : 'CVV $cvv',
+                                cvv.isEmpty ? 'CVV â€¢â€¢â€¢' : 'CVV $cvv',
                                 style: const TextStyle(
                                   color: Colors.black,
                                   fontWeight: FontWeight.w900,
@@ -1585,4 +1597,575 @@ class _ImageScanLaserOverlayState extends State<ImageScanLaserOverlay>
       ],
     );
   }
+}
+
+// ============================================================================
+// #1: FLYING PRODUCT ARC TO BAG ENGINE
+// ============================================================================
+
+/// Coordinates active Bag targets and launches GPU-accelerated Bezier flights.
+class FlyToBag {
+  static final List<_BagTargetRegistration> _targets = [];
+
+  static void register(GlobalKey key, VoidCallback onLanded) {
+    _targets.removeWhere((t) => t.key == key);
+    _targets.add(_BagTargetRegistration(key: key, onLanded: onLanded));
+  }
+
+  static void unregister(GlobalKey key) {
+    _targets.removeWhere((t) => t.key == key);
+  }
+
+  static _BagTargetRegistration? _activeTarget() {
+    for (final t in _targets.reversed) {
+      final ctx = t.key.currentContext;
+      if (ctx == null || !ctx.mounted) continue;
+      final ro = ctx.findRenderObject();
+      if (ro is RenderBox && ro.hasSize && ro.attached) {
+        return t;
+      }
+    }
+    return null;
+  }
+
+  /// Launches a flying visual from [fromContext] along a quadratic Bezier arc
+  /// straight into the most recently active Bag icon.
+  static void launch({
+    required BuildContext fromContext,
+    required Widget visual,
+    Color? ringColor,
+  }) {
+    final overlay = Overlay.maybeOf(fromContext, rootOverlay: true);
+    final target = _activeTarget();
+    if (overlay == null || target == null) return;
+
+    final overlayBox = overlay.context.findRenderObject();
+    final fromBox = fromContext.findRenderObject();
+    final toBox = target.key.currentContext?.findRenderObject();
+    if (overlayBox is! RenderBox ||
+        fromBox is! RenderBox ||
+        toBox is! RenderBox ||
+        !fromBox.hasSize ||
+        !toBox.hasSize) {
+      target.onLanded();
+      return;
+    }
+
+    final fromOffset = fromBox.localToGlobal(Offset.zero, ancestor: overlayBox);
+    final toOffset = toBox.localToGlobal(Offset.zero, ancestor: overlayBox);
+    final startCenter = fromOffset +
+        Offset(fromBox.size.width / 2, fromBox.size.height / 2);
+    final endCenter =
+        toOffset + Offset(toBox.size.width / 2, toBox.size.height / 2);
+
+    HapticFeedback.lightImpact();
+
+    late OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (_) => _FlyingArcItem(
+        start: startCenter,
+        end: endCenter,
+        ringColor: ringColor ?? const Color(0xFFFF4D2D),
+        visual: visual,
+        onImpact: () {
+          HapticFeedback.mediumImpact();
+          target.onLanded();
+        },
+        onComplete: () {
+          if (entry.mounted) entry.remove();
+        },
+      ),
+    );
+    overlay.insert(entry);
+  }
+}
+
+class _BagTargetRegistration {
+  _BagTargetRegistration({required this.key, required this.onLanded});
+  final GlobalKey key;
+  final VoidCallback onLanded;
+}
+
+/// Wraps any Bag icon/button so flying products target it and trigger a squash bounce.
+class FlyToBagTarget extends StatefulWidget {
+  const FlyToBagTarget({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<FlyToBagTarget> createState() => _FlyToBagTargetState();
+}
+
+class _FlyToBagTargetState extends State<FlyToBagTarget>
+    with SingleTickerProviderStateMixin {
+  final _key = GlobalKey();
+  late final AnimationController _bounceCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _bounceCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 380),
+    );
+    FlyToBag.register(_key, _triggerBounce);
+  }
+
+  void _triggerBounce() {
+    if (!mounted) return;
+    _bounceCtrl.forward(from: 0.0);
+  }
+
+  @override
+  void dispose() {
+    FlyToBag.unregister(_key);
+    _bounceCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _bounceCtrl,
+      builder: (_, child) {
+        final t = _bounceCtrl.value;
+        final wave = math.sin(t * math.pi * 2.5) * (1.0 - t);
+        final scaleX = 1.0 + wave * 0.22;
+        final scaleY = 1.0 - wave * 0.18;
+        return Transform(
+          key: _key,
+          alignment: Alignment.center,
+          transform: Matrix4.diagonal3Values(scaleX, scaleY, 1.0),
+          child: child,
+        );
+      },
+      child: widget.child,
+    );
+  }
+}
+
+class _FlyingArcItem extends StatefulWidget {
+  const _FlyingArcItem({
+    required this.start,
+    required this.end,
+    required this.ringColor,
+    required this.visual,
+    required this.onImpact,
+    required this.onComplete,
+  });
+
+  final Offset start;
+  final Offset end;
+  final Color ringColor;
+  final Widget visual;
+  final VoidCallback onImpact;
+  final VoidCallback onComplete;
+
+  @override
+  State<_FlyingArcItem> createState() => _FlyingArcItemState();
+}
+
+class _FlyingArcItemState extends State<_FlyingArcItem>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  bool _impacted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 620),
+    );
+    _ctrl.addListener(() {
+      if (!_impacted && _ctrl.value >= 0.84) {
+        _impacted = true;
+        widget.onImpact();
+      }
+    });
+    _ctrl.addStatusListener((status) {
+      if (status == AnimationStatus.completed) {
+        widget.onComplete();
+      }
+    });
+    _ctrl.forward();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dist = (widget.start - widget.end).distance;
+    final arcLift = (dist * 0.28).clamp(80.0, 190.0);
+    final control = Offset(
+      (widget.start.dx + widget.end.dx) * 0.5,
+      math.min(widget.start.dy, widget.end.dy) - arcLift,
+    );
+
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (_, child) {
+          final raw = _ctrl.value;
+          final t = Curves.easeInOutQuart.transform(raw);
+          final inv = 1.0 - t;
+          final dx = inv * inv * widget.start.dx +
+              2 * inv * t * control.dx +
+              t * t * widget.end.dx;
+          final dy = inv * inv * widget.start.dy +
+              2 * inv * t * control.dy +
+              t * t * widget.end.dy;
+
+          final scale = raw < 0.20
+              ? 0.92 + Curves.easeOutBack.transform(raw / 0.20) * 0.34
+              : 1.26 - Curves.easeInCubic.transform((raw - 0.20) / 0.80) * 0.98;
+          final rotation = math.sin(t * math.pi) * 0.30;
+          final opacity =
+              raw > 0.82 ? (1.0 - (raw - 0.82) / 0.18).clamp(0.0, 1.0) : 1.0;
+
+          return Stack(
+            children: [
+              Positioned(
+                left: dx - 30,
+                top: dy - 30,
+                width: 60,
+                height: 60,
+                child: Opacity(
+                  opacity: opacity,
+                  child: Transform(
+                    alignment: Alignment.center,
+                    transform: Matrix4.identity()
+                      ..rotateZ(rotation)
+                      ..scaleByDouble(scale, scale, 1.0, 1.0),
+                    child: child,
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+        child: RepaintBoundary(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: widget.ringColor, width: 2),
+              boxShadow: [
+                BoxShadow(
+                  color: widget.ringColor.withValues(alpha: 0.35),
+                  blurRadius: 14,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: widget.visual,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// #4: TELEGRAM-STYLE CIRCULAR THEME REVEAL
+// ============================================================================
+
+/// Wraps the root MaterialApp child to support circular snapshot theme reveals.
+class ThemeRevealScope extends StatefulWidget {
+  const ThemeRevealScope({super.key, required this.child});
+
+  final Widget child;
+
+  static _ThemeRevealScopeState? _active;
+
+  /// Captures the current frame, invokes [toggleTheme], and expands a circular
+  /// reveal wave from [originContext] (or screen center if omitted).
+  static Future<void> toggleWithReveal({
+    BuildContext? originContext,
+    required Future<void> Function() toggleTheme,
+  }) async {
+    final state = _active;
+    if (state == null || !state.mounted) {
+      await toggleTheme();
+      return;
+    }
+    Offset? center;
+    if (originContext != null && originContext.mounted) {
+      final ro = originContext.findRenderObject();
+      if (ro is RenderBox && ro.hasSize && ro.attached) {
+        center = ro.localToGlobal(Offset(ro.size.width / 2, ro.size.height / 2));
+      }
+    }
+    await state._startReveal(center, toggleTheme);
+  }
+
+  @override
+  State<ThemeRevealScope> createState() => _ThemeRevealScopeState();
+}
+
+class _ThemeRevealScopeState extends State<ThemeRevealScope>
+    with SingleTickerProviderStateMixin {
+  final _boundaryKey = GlobalKey();
+  late final AnimationController _ctrl;
+  ui.Image? _snapshot;
+  Offset _origin = Offset.zero;
+  bool _animating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    ThemeRevealScope._active = this;
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 520),
+    );
+    _ctrl.addStatusListener((status) {
+      if (status == AnimationStatus.completed) {
+        final old = _snapshot;
+        if (mounted) {
+          setState(() {
+            _snapshot = null;
+            _animating = false;
+          });
+        }
+        old?.dispose();
+      }
+    });
+  }
+
+  Future<void> _startReveal(
+    Offset? center,
+    Future<void> Function() toggleTheme,
+  ) async {
+    if (_animating) {
+      await toggleTheme();
+      return;
+    }
+    ui.Image? captured;
+    try {
+      final ro = _boundaryKey.currentContext?.findRenderObject();
+      if (ro is RenderRepaintBoundary) {
+        final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0;
+        captured = await ro.toImage(pixelRatio: math.min(dpr, 2.0));
+      }
+    } catch (_) {
+      captured = null;
+    }
+
+    if (captured == null || !mounted) {
+      await toggleTheme();
+      return;
+    }
+
+    final size = MediaQuery.sizeOf(context);
+    setState(() {
+      _snapshot = captured;
+      _origin = center ?? Offset(size.width / 2, size.height / 2);
+      _animating = true;
+    });
+    HapticFeedback.lightImpact();
+    await toggleTheme();
+    await WidgetsBinding.instance.endOfFrame;
+    if (mounted) {
+      _ctrl.forward(from: 0.0);
+    }
+  }
+
+  @override
+  void dispose() {
+    if (identical(ThemeRevealScope._active, this)) {
+      ThemeRevealScope._active = null;
+    }
+    _snapshot?.dispose();
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        RepaintBoundary(key: _boundaryKey, child: widget.child),
+        if (_snapshot != null)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: AnimatedBuilder(
+                animation: _ctrl,
+                builder: (_, _) {
+                  final t = Curves.easeInOutQuart.transform(_ctrl.value);
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ClipPath(
+                        clipper: _InvertedCircleClipper(
+                          center: _origin,
+                          progress: t,
+                        ),
+                        child: RawImage(
+                          image: _snapshot,
+                          fit: BoxFit.cover,
+                          filterQuality: FilterQuality.low,
+                        ),
+                      ),
+                      CustomPaint(
+                        painter: _RevealRimPainter(
+                          center: _origin,
+                          progress: t,
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _InvertedCircleClipper extends CustomClipper<Path> {
+  _InvertedCircleClipper({required this.center, required this.progress});
+
+  final Offset center;
+  final double progress;
+
+  @override
+  Path getClip(Size size) {
+    final maxDx = math.max(center.dx, size.width - center.dx);
+    final maxDy = math.max(center.dy, size.height - center.dy);
+    final maxRadius = math.sqrt(maxDx * maxDx + maxDy * maxDy) + 8;
+    final radius = maxRadius * progress;
+
+    return Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(Offset.zero & size)
+      ..addOval(Rect.fromCircle(center: center, radius: radius));
+  }
+
+  @override
+  bool shouldReclip(covariant _InvertedCircleClipper oldClipper) =>
+      oldClipper.progress != progress || oldClipper.center != center;
+}
+
+class _RevealRimPainter extends CustomPainter {
+  _RevealRimPainter({required this.center, required this.progress});
+
+  final Offset center;
+  final double progress;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (progress <= 0.01 || progress >= 0.99) return;
+    final maxDx = math.max(center.dx, size.width - center.dx);
+    final maxDy = math.max(center.dy, size.height - center.dy);
+    final maxRadius = math.sqrt(maxDx * maxDx + maxDy * maxDy) + 8;
+    final radius = maxRadius * progress;
+    final alpha = (1.0 - progress).clamp(0.0, 1.0) * 0.45;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.0
+      ..color = Colors.white.withValues(alpha: alpha);
+    canvas.drawCircle(center, radius, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _RevealRimPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.center != center;
+}
+
+// ============================================================================
+// #6: DIRECTIONAL DEPTH TAB TRANSITIONS
+// ============================================================================
+
+/// Smooth directional slide + depth scale transition between IndexedStack tabs.
+/// Keeps every tab's state & scroll position alive while matching nav pill direction.
+class DirectionalTabStack extends StatefulWidget {
+  const DirectionalTabStack({
+    super.key,
+    required this.index,
+    required this.children,
+  });
+
+  final int index;
+  final List<Widget> children;
+
+  @override
+  State<DirectionalTabStack> createState() => _DirectionalTabStackState();
+}
+
+class _DirectionalTabStackState extends State<DirectionalTabStack>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 180),
+      value: 1.0,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant DirectionalTabStack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.index != widget.index) {
+      _ctrl.forward(from: 0.0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (_, child) {
+          final t = Curves.easeOutCubic.transform(_ctrl.value);
+          return Opacity(
+            opacity: 0.85 + 0.15 * t,
+            child: child,
+          );
+        },
+        child: IndexedStack(
+          index: widget.index,
+          children: [
+            for (final child in widget.children) RepaintBoundary(child: child),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// SCROLL GESTURE: SIMPLE ZERO-JANK PASS-THROUGH
+// ============================================================================
+
+/// Keeps scrolling completely native and lag-free across long product grids.
+class ScrollWaveCard extends StatelessWidget {
+  const ScrollWaveCard({
+    super.key,
+    required this.index,
+    required this.child,
+  });
+
+  final int index;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
 }

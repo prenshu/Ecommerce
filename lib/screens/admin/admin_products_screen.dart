@@ -197,7 +197,55 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
         : deliveryTags.first;
     bool isFeatured = existing?.isFeatured ?? true;
     String? localBase64 = existing?.localImageBase64;
+    final variantImages = Map<String, String>.from(
+      existing?.variantImages ?? const {},
+    );
     final picker = ImagePicker();
+
+    List<String> currentVariants() => variantsCtrl.text
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+
+    Future<void> promptVariantUrl(
+      BuildContext dialogParentCtx,
+      String variant,
+      void Function(void Function()) setModalState,
+    ) async {
+      final current = variantImages[variant] ?? '';
+      final urlCtrl = TextEditingController(
+        text: current.startsWith('http') ? current : '',
+      );
+      final saved = await showDialog<String>(
+        context: dialogParentCtx,
+        builder: (dCtx) => AlertDialog(
+          title: Text('Photo URL for "$variant"'),
+          content: TextField(
+            controller: urlCtrl,
+            keyboardType: TextInputType.url,
+            decoration: const InputDecoration(
+              labelText: 'Image URL (https://...)',
+              hintText: 'https://images.unsplash.com/...',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dCtx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(dCtx, urlCtrl.text.trim()),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      );
+      urlCtrl.dispose();
+      if (saved != null && saved.isNotEmpty) {
+        setModalState(() => variantImages[variant] = saved);
+      }
+    }
 
     await showModalBottomSheet<void>(
       context: context,
@@ -376,11 +424,163 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                   const SizedBox(height: 10),
                   TextFormField(
                     controller: variantsCtrl,
+                    onChanged: (_) => setModalState(() {}),
                     decoration: const InputDecoration(
                       labelText: 'Variants (comma-separated)',
+                      helperText: 'Attach a photo for each variant below (optional)',
                     ),
                     validator: (v) => Validators.requiredField(v, 'Variants'),
                   ),
+                  if (currentVariants().isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: context.storeTokens.surfaceSubtle,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: context.storeTokens.borderColor,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.collections_outlined,
+                                size: 16,
+                                color: context.storeTokens.buyActionColor,
+                              ),
+                              const SizedBox(width: 6),
+                              const Expanded(
+                                child: Text(
+                                  'Variant Photos (Optional)',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          for (final v in currentVariants())
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: context.storeTokens.surfaceCard,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: context.storeTokens.borderColor,
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: Container(
+                                        width: 42,
+                                        height: 42,
+                                        color: context
+                                            .storeTokens.productImageStage,
+                                        child: (variantImages[v] ?? '')
+                                                .isNotEmpty
+                                            ? ProductVisual.buildImageRef(
+                                                variantImages[v]!,
+                                                fit: BoxFit.cover,
+                                                borderRadius: 8,
+                                                fallback: const Icon(
+                                                  Icons.broken_image_outlined,
+                                                  size: 18,
+                                                ),
+                                              )
+                                            : Icon(
+                                                Icons.add_a_photo_outlined,
+                                                size: 18,
+                                                color: context
+                                                    .storeTokens.textMuted,
+                                              ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        v,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Upload photo for $v',
+                                      visualDensity: VisualDensity.compact,
+                                      icon: const Icon(
+                                        Icons.upload_rounded,
+                                        size: 18,
+                                      ),
+                                      onPressed: () async {
+                                        final picked = await picker.pickImage(
+                                          source: ImageSource.gallery,
+                                          maxWidth: 800,
+                                          imageQuality: 72,
+                                        );
+                                        if (picked != null) {
+                                          final bytes =
+                                              await picked.readAsBytes();
+                                          final mime = picked.path
+                                                  .toLowerCase()
+                                                  .endsWith('.png')
+                                              ? 'image/png'
+                                              : 'image/jpeg';
+                                          setModalState(() {
+                                            variantImages[v] =
+                                                'data:$mime;base64,${base64Encode(bytes)}';
+                                          });
+                                        }
+                                      },
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Paste URL for $v',
+                                      visualDensity: VisualDensity.compact,
+                                      icon: const Icon(
+                                        Icons.link_rounded,
+                                        size: 18,
+                                      ),
+                                      onPressed: () => promptVariantUrl(
+                                        ctx,
+                                        v,
+                                        setModalState,
+                                      ),
+                                    ),
+                                    if ((variantImages[v] ?? '').isNotEmpty)
+                                      IconButton(
+                                        tooltip: 'Remove photo',
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(
+                                          Icons.close_rounded,
+                                          size: 18,
+                                          color: Color(0xFFEF4444),
+                                        ),
+                                        onPressed: () => setModalState(
+                                          () => variantImages.remove(v),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   if (localBase64 == null) ...[
                     TextFormField(
@@ -451,11 +651,12 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
                             .where((e) => e.isNotEmpty)
                             .toList(),
                         localImageBase64: localBase64,
-                        variants: variantsCtrl.text
-                            .split(',')
-                            .map((e) => e.trim())
-                            .where((e) => e.isNotEmpty)
-                            .toList(),
+                        variants: currentVariants(),
+                        variantImages: {
+                          for (final v in currentVariants())
+                            if ((variantImages[v] ?? '').trim().isNotEmpty)
+                              v: variantImages[v]!.trim(),
+                        },
                         stock: int.parse(stockCtrl.text.trim()),
                         rating: existing?.rating ?? 4.8,
                         reviewCount: existing?.reviewCount ?? 1,

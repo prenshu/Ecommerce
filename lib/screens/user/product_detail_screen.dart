@@ -33,6 +33,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   int _galleryPage = 0;
   String _reviewFilter = 'All';
   late final PageController _galleryController;
+  final _scrollController = ScrollController();
 
   @override
   void initState() {
@@ -45,6 +46,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
 
   @override
   void dispose() {
+    _scrollController.dispose();
     _galleryController.dispose();
     super.dispose();
   }
@@ -87,13 +89,14 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                       fit: BoxFit.contain,
                     );
                   } else if (urls.isNotEmpty) {
-                    content = Image.network(
+                    content = ProductVisual.buildImageRef(
                       urls[index],
                       fit: BoxFit.contain,
-                      errorBuilder: (_, _, _) => const Icon(
+                      borderRadius: 0,
+                      fallback: const Icon(
                         Icons.broken_image_outlined,
                         color: Colors.white54,
-                        size: 64,
+                        size: 48,
                       ),
                     );
                   } else {
@@ -347,98 +350,202 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       'Verified' => allReviews.where((r) => r.verifiedPurchase).toList(),
       _ => allReviews,
     };
-    final gallery = product.allGalleryUrls;
     final hasLocalPhoto =
         product.localImageBase64 != null && product.localImageBase64!.isNotEmpty;
-    final pageCount = hasLocalPhoto ? 1 : (gallery.isEmpty ? 1 : gallery.length);
+    final baseRefs = hasLocalPhoto
+        ? <String>['data:image/jpeg;base64,${product.localImageBase64!}']
+        : product.allGalleryUrls;
+    final seenRefs = <String>{...baseRefs};
+    final gallery = <String>[...baseRefs];
+    for (final v in product.variants) {
+      final vImg = product.imageForVariant(v);
+      if (vImg != null && vImg.isNotEmpty && seenRefs.add(vImg)) {
+        gallery.add(vImg);
+      }
+    }
+    final pageCount = gallery.isEmpty ? 1 : gallery.length;
+    final activeVariantImg = product.imageForVariant(_selectedVariant);
+    final headerThumbProduct = activeVariantImg != null
+        ? product.copyWith(imageUrl: activeVariantImg, localImageBase64: '')
+        : product;
     final isLowStock =
         product.stock > 0 && product.stock <= state.lowStockThreshold;
     final hasRestockAlert = state.hasRestockAlert(product.id);
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(product.brand),
-        actions: [
-          IconButton(
-            tooltip: compared ? 'Compare selected' : 'Compare item',
-            onPressed: () {
-              final err = state.toggleCompare(product);
-              if (err != null) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(err)),
-                );
-              } else if (state.comparedProducts.length == 2) {
-                showProductCompareSheet(context);
-              } else {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      state.isCompared(product.id)
-                          ? '${product.name} added to compare'
-                          : '${product.name} removed from compare',
+      extendBodyBehindAppBar: false,
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(kToolbarHeight),
+        child: AnimatedBuilder(
+          animation: _scrollController,
+          builder: (_, _) {
+            final offset = _scrollController.hasClients
+                ? _scrollController.offset
+                : 0.0;
+            final morph = ((offset - 90.0) / 110.0).clamp(0.0, 1.0);
+            final surfaceColor = Theme.of(context)
+                .scaffoldBackgroundColor
+                .withValues(alpha: morph * 0.96);
+
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                color: surfaceColor,
+                border: Border(
+                  bottom: BorderSide(
+                    color: tokens.borderColor.withValues(alpha: morph * 0.8),
+                    width: 1,
+                  ),
+                ),
+              ),
+              child: AppBar(
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                scrolledUnderElevation: 0,
+                  title: Stack(
+                    alignment: Alignment.centerLeft,
+                    children: [
+                      Opacity(
+                        opacity: (1.0 - morph * 1.4).clamp(0.0, 1.0),
+                        child: Text(product.brand),
+                      ),
+                      Opacity(
+                        opacity: morph,
+                        child: Transform.translate(
+                          offset: Offset(0, (1.0 - morph) * 10),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 30,
+                                height: 30,
+                                child: ProductVisual(
+                                  product: headerThumbProduct,
+                                  borderRadius: 8,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      product.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    Text(
+                                      state.formatPrice(product.price),
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: tokens.buyActionColor,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  actions: [
+                    IconButton(
+                      tooltip: compared ? 'Compare selected' : 'Compare item',
+                      onPressed: () {
+                        final err = state.toggleCompare(product);
+                        if (err != null) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(err)),
+                          );
+                        } else if (state.comparedProducts.length == 2) {
+                          showProductCompareSheet(context);
+                        } else {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                state.isCompared(product.id)
+                                    ? '${product.name} added to compare'
+                                    : '${product.name} removed from compare',
+                              ),
+                              action: state.comparedProducts.isNotEmpty
+                                  ? SnackBarAction(
+                                      label: 'View',
+                                      onPressed: () =>
+                                          showProductCompareSheet(context),
+                                    )
+                                  : null,
+                            ),
+                          );
+                        }
+                      },
+                      icon: Icon(
+                        Icons.compare_arrows_rounded,
+                        color: compared ? tokens.buyActionColor : null,
+                      ),
                     ),
-                    action: state.comparedProducts.isNotEmpty
-                        ? SnackBarAction(
-                            label: 'View',
-                            onPressed: () => showProductCompareSheet(context),
-                          )
-                        : null,
-                  ),
-                );
-              }
-            },
-            icon: Icon(
-              Icons.compare_arrows_rounded,
-              color: compared ? tokens.buyActionColor : null,
-            ),
-          ),
-          IconButton(
-            tooltip: 'Share product',
-            onPressed: () async {
-              final shareUrl = state.productShareUrl(product.id);
-              final shareText =
-                  'Check out ${product.name} (${state.formatPrice(product.price)}) on ${state.storeName}!\n$shareUrl';
-              final messenger = ScaffoldMessenger.of(context);
-              try {
-                await SharePlus.instance.share(
-                  ShareParams(
-                    text: shareText,
-                    subject: '${product.name} • ${state.storeName}',
-                  ),
-                );
-              } catch (_) {
-                await Clipboard.setData(ClipboardData(text: shareText));
-                messenger.showSnackBar(
-                  const SnackBar(
-                    content: Text('Product share link copied to clipboard!'),
-                  ),
-                );
-              }
-            },
-            icon: const Icon(Icons.share_outlined),
-          ),
-          IconButton(
-            onPressed: () => state.toggleWishlist(product.id),
-            icon: Icon(
-              wishlisted
-                  ? Icons.favorite_rounded
-                  : Icons.favorite_border_rounded,
-              color: wishlisted ? const Color(0xFFEF4444) : null,
-            ),
-          ),
-          IconButton(
-            onPressed: () {
-              Navigator.of(context).push(
-                MotionRoute.slideFade(const CartCheckoutScreen()),
+                    IconButton(
+                      tooltip: 'Share product',
+                      onPressed: () async {
+                        final shareUrl = state.productShareUrl(product.id);
+                        final shareText =
+                            'Check out ${product.name} (${state.formatPrice(product.price)}) on ${state.storeName}!\n$shareUrl';
+                        final messenger = ScaffoldMessenger.of(context);
+                        try {
+                          await SharePlus.instance.share(
+                            ShareParams(
+                              text: shareText,
+                              subject: '${product.name} • ${state.storeName}',
+                            ),
+                          );
+                        } catch (_) {
+                          await Clipboard.setData(
+                            ClipboardData(text: shareText),
+                          );
+                          messenger.showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Product share link copied to clipboard!',
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.share_outlined),
+                    ),
+                    IconButton(
+                      onPressed: () => state.toggleWishlist(product.id),
+                      icon: Icon(
+                        wishlisted
+                            ? Icons.favorite_rounded
+                            : Icons.favorite_border_rounded,
+                        color: wishlisted ? const Color(0xFFEF4444) : null,
+                      ),
+                    ),
+                    FlyToBagTarget(
+                      child: IconButton(
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MotionRoute.slideFade(const CartCheckoutScreen()),
+                          );
+                        },
+                        icon: AnimatedNumericBadge(
+                          count: state.cartCount,
+                          child: const Icon(Icons.shopping_bag_outlined),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                ),
               );
-            },
-            icon: AnimatedNumericBadge(
-              count: state.cartCount,
-              child: const Icon(Icons.shopping_bag_outlined),
-            ),
-          ),
-          const SizedBox(width: 8),
-        ],
+          },
+        ),
       ),
       body: Stack(
         children: [
@@ -446,60 +553,64 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             child: FloatingAmbientBackdrop(subtle: true),
           ),
           SingleChildScrollView(
+            controller: _scrollController,
+            physics: const BouncingScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Multi-Image Product Gallery Stage (Swipeable + Tap-to-Zoom Lightbox)
-                Hero(
-                  tag: '${widget.heroPrefix}-${product.id}',
-                  child: AspectRatio(
-                    aspectRatio: 1.15,
+                // Clean Product Gallery Stage (no Hero/parallax glitch on back after scrolling)
+                AspectRatio(
+                  aspectRatio: 1.15,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(tokens.cardRadius),
                     child: Stack(
                       children: [
                         Positioned.fill(
                           child: Container(
-                            decoration: BoxDecoration(
-                              color: tokens.productImageStage,
-                              borderRadius: BorderRadius.circular(
-                                tokens.cardRadius,
-                              ),
-                            ),
-                            clipBehavior: Clip.antiAlias,
+                            color: tokens.productImageStage,
                             child: PageView.builder(
                               controller: _galleryController,
                               itemCount: pageCount,
                               onPageChanged: (i) =>
                                   setState(() => _galleryPage = i),
                               itemBuilder: (_, idx) {
-                                final slideProduct = (!hasLocalPhoto &&
-                                        idx < gallery.length)
-                                    ? product.copyWith(imageUrl: gallery[idx])
-                                    : product;
+                                final ref = idx < gallery.length
+                                    ? gallery[idx]
+                                    : '';
                                 return GestureDetector(
                                   onTap: () => _openLightbox(
                                     urls: gallery,
-                                    memoryBase64: product.localImageBase64,
                                     initialIndex: idx,
                                   ),
-                                  child: ProductVisual(
-                                    product: slideProduct,
-                                    borderRadius: tokens.cardRadius,
-                                  ),
+                                  child: ref.isNotEmpty
+                                      ? ProductVisual.buildImageRef(
+                                          ref,
+                                          fit: BoxFit.cover,
+                                          borderRadius: 0,
+                                          fallback: ProductVisual(
+                                            product: product,
+                                            borderRadius: 0,
+                                          ),
+                                        )
+                                      : ProductVisual(
+                                          product: product,
+                                          borderRadius: 0,
+                                        ),
                                 );
                               },
                             ),
                           ),
                         ),
-                        Positioned(
-                          right: 12,
-                          bottom: 12,
-                          child: GestureDetector(
-                            onTap: () => _openLightbox(
-                              urls: gallery,
-                              memoryBase64: product.localImageBase64,
-                              initialIndex: _galleryPage.clamp(0, pageCount - 1),
-                            ),
+                          Positioned(
+                            right: 12,
+                            bottom: 12,
+                            child: GestureDetector(
+                              onTap: () => _openLightbox(
+                                urls: gallery,
+                                initialIndex:
+                                    _galleryPage.clamp(0, pageCount - 1),
+                              ),
                             child: Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 9,
@@ -600,7 +711,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                                 color: tokens.ratingBadgeColor,
                                 borderRadius: BorderRadius.circular(12),
                               ),
-                              child: Text(
+                                child: Text(
                                 'SAVE ${product.discountPercent}%',
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w900,
@@ -746,54 +857,150 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 ),
                 const SizedBox(height: 16),
 
-                // Variant selector with automatic color swatches
-                Text(
-                  'Select Option',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    color: tokens.textPrimary,
-                  ),
+                // Variant selector with photos (if attached) or automatic color swatches
+                Row(
+                  children: [
+                    Text(
+                      'Select Option',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _selectedVariant,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.buyActionColor,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: product.variants.map((v) {
                     final selected = v == _selectedVariant;
                     final swatch = resolveVariantSwatchColor(v);
-                    return ChoiceChip(
-                      label: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (swatch != null) ...[
-                            Container(
-                              width: 12,
-                              height: 12,
-                              decoration: BoxDecoration(
-                                color: swatch,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: selected
-                                      ? tokens.buyActionForeground
-                                      : tokens.borderColor,
-                                  width: 1.2,
+                    final vImg = product.imageForVariant(v);
+                    final hasPhoto = vImg != null && vImg.isNotEmpty;
+
+                    return GestureDetector(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setState(() => _selectedVariant = v);
+                        if (hasPhoto && _galleryController.hasClients) {
+                          final idx = gallery.indexOf(vImg);
+                          if (idx >= 0) {
+                            _galleryController.animateToPage(
+                              idx,
+                              duration: const Duration(milliseconds: 340),
+                              curve: Curves.easeOutCubic,
+                            );
+                          }
+                        }
+                      },
+                      child: AnimatedScale(
+                        scale: selected ? 1.03 : 1.0,
+                        duration: const Duration(milliseconds: 180),
+                        curve: Curves.easeOutBack,
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 220),
+                          curve: Curves.easeOutCubic,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: hasPhoto ? 6 : 12,
+                            vertical: hasPhoto ? 5 : 9,
+                          ),
+                          decoration: BoxDecoration(
+                            color: selected
+                                ? tokens.buyActionColor.withValues(alpha: 0.12)
+                                : tokens.surfaceCard,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: selected
+                                  ? tokens.buyActionColor
+                                  : tokens.borderColor,
+                              width: selected ? 2.0 : 1.0,
+                            ),
+                            boxShadow: selected
+                                ? [
+                                    BoxShadow(
+                                      color: tokens.buyActionColor
+                                          .withValues(alpha: 0.18),
+                                      blurRadius: 8,
+                                      offset: const Offset(0, 3),
+                                    ),
+                                  ]
+                                : null,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (hasPhoto) ...[
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(9),
+                                  child: Container(
+                                    width: 34,
+                                    height: 34,
+                                    color: tokens.productImageStage,
+                                    child: ProductVisual.buildImageRef(
+                                      vImg,
+                                      fit: BoxFit.cover,
+                                      borderRadius: 9,
+                                      fallback: const Icon(
+                                        Icons.image_outlined,
+                                        size: 16,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                              ] else if (swatch != null) ...[
+                                Container(
+                                  width: 14,
+                                  height: 14,
+                                  decoration: BoxDecoration(
+                                    color: swatch,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: selected
+                                          ? tokens.buyActionColor
+                                          : tokens.borderColor,
+                                      width: 1.4,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                              ],
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 160),
+                                child: Text(
+                                  v,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: selected
+                                        ? FontWeight.w800
+                                        : FontWeight.w600,
+                                    color: selected
+                                        ? tokens.buyActionColor
+                                        : tokens.textPrimary,
+                                  ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: 6),
-                          ],
-                          Text(v),
-                        ],
+                              if (hasPhoto) const SizedBox(width: 6),
+                            ],
+                          ),
+                        ),
                       ),
-                      selected: selected,
-                      selectedColor: tokens.buyActionColor,
-                      labelStyle: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        color: selected
-                            ? tokens.buyActionForeground
-                            : tokens.textPrimary,
-                      ),
-                      onSelected: (_) => setState(() => _selectedVariant = v),
                     );
                   }).toList(),
                 ),
@@ -1121,19 +1328,23 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                               final item = related[index];
                               return SizedBox(
                                 width: 175,
-                                child: ProductCard(
-                                  product: item,
-                                  heroPrefix: 'related_${product.id}',
-                                  onTap: () {
-                                    Navigator.of(context).push(
-                                      MotionRoute.slideFade(
-                                        ProductDetailScreen(
-                                          product: item,
-                                          heroPrefix: 'related_${product.id}',
+                                child: Builder(
+                                  builder: (cardCtx) => ProductCard(
+                                    product: item,
+                                    heroPrefix: 'related_${product.id}',
+                                    onTap: () {
+                                      Navigator.of(context).push(
+                                        MotionRoute.containerMorph(
+                                          sourceContext: cardCtx,
+                                          startRadius: tokens.cardRadius,
+                                          page: ProductDetailScreen(
+                                            product: item,
+                                            heroPrefix: 'related_${product.id}',
+                                          ),
                                         ),
-                                      ),
-                                    );
-                                  },
+                                      );
+                                    },
+                                  ),
                                 ),
                               );
                             },
@@ -1158,16 +1369,39 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: product.stock > 0
-                            ? () => state.addToCart(
-                                  product,
-                                  variant: _selectedVariant,
-                                  quantity: _quantity,
-                                )
-                            : null,
-                        icon: const Icon(Icons.add_shopping_cart_rounded),
-                        label: const Text('Add to Bag'),
+                      child: Builder(
+                        builder: (btnCtx) => OutlinedButton.icon(
+                          onPressed: product.stock > 0
+                              ? () {
+                                  FlyToBag.launch(
+                                    fromContext: btnCtx,
+                                    ringColor: tokens.buyActionColor,
+                                    visual: activeVariantImg != null
+                                        ? ProductVisual.buildImageRef(
+                                            activeVariantImg,
+                                            fit: BoxFit.cover,
+                                            borderRadius: 12,
+                                            fallback: ProductVisual(
+                                              product: product,
+                                              borderRadius: 12,
+                                            ),
+                                          )
+                                        : ProductVisual(
+                                            product: product,
+                                            borderRadius: 12,
+                                          ),
+                                  );
+                                  state.addToCart(
+                                    product,
+                                    variant: _selectedVariant,
+                                    quantity: _quantity,
+                                    showPopup: false,
+                                  );
+                                }
+                              : null,
+                          icon: const Icon(Icons.add_shopping_cart_rounded),
+                          label: const Text('Add to Bag'),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 10),

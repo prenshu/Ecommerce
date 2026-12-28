@@ -25,8 +25,10 @@ class AppState extends ChangeNotifier {
   /// in Cloud Firestore has not been created yet.
   static const String defaultAdminInviteCode = 'SNAP-ADMIN-2026';
 
-  /// Public web storefront domain used for shareable product links & App Links.
+  /// Public web download hub used for app/product sharing & App Links.
   static const String webStoreBaseUrl = 'https://ecommerce69-5a7ad.web.app';
+
+  String get appShareUrl => '$webStoreBaseUrl/';
 
   String productShareUrl(String productId) =>
       '$webStoreBaseUrl/product/${Uri.encodeComponent(productId)}';
@@ -58,6 +60,7 @@ class AppState extends ChangeNotifier {
   double _taxRate = 0.08;
   double _freeShippingThreshold = 75.0;
   int _lowStockThreshold = 10;
+  String _androidDownloadUrl = '';
   String _adminInviteCode = defaultAdminInviteCode;
   List<String> _customCategories = const [
     'Tech & Gaming',
@@ -147,6 +150,7 @@ function doPost(e) {
   double get taxRate => _taxRate;
   double get freeShippingThreshold => _freeShippingThreshold;
   int get lowStockThreshold => _lowStockThreshold;
+  String get androidDownloadUrl => _androidDownloadUrl;
   String get adminInviteCode => _adminInviteCode;
   AppUser? get currentUser => _currentUser;
   bool get isLoggedIn => _currentUser != null;
@@ -454,6 +458,7 @@ function doPost(e) {
     }
     _taxRate = _prefs?.getDouble('tax_rate') ?? 0.08;
     _freeShippingThreshold = _prefs?.getDouble('free_shipping') ?? 75.0;
+    _androidDownloadUrl = _prefs?.getString('android_download_url') ?? '';
     final hasSavedWebhook = _prefs?.containsKey('email_otp_webhook') ?? false;
     final savedWebhook = _prefs?.getString('email_otp_webhook') ?? '';
     _emailJsServiceId = _prefs?.getString('emailjs_service_id') ?? '';
@@ -561,6 +566,12 @@ function doPost(e) {
             _lowStockThreshold =
                 (data['lowStockThreshold'] as num?)?.toInt() ??
                 _lowStockThreshold;
+            if (data.containsKey('androidDownloadUrl')) {
+              _androidDownloadUrl = (data['androidDownloadUrl'] ?? '')
+                  .toString()
+                  .trim();
+              _prefs?.setString('android_download_url', _androidDownloadUrl);
+            }
             if (data['customCategories'] is List) {
               _customCategories = (data['customCategories'] as List)
                   .map((e) => e.toString())
@@ -784,6 +795,7 @@ function doPost(e) {
     required double taxRate,
     required double freeShippingThreshold,
     int? lowStockThreshold,
+    String? androidDownloadUrl,
     List<String>? customCategories,
     List<String>? customDeliveryTags,
   }) async {
@@ -792,6 +804,9 @@ function doPost(e) {
     _freeShippingThreshold = freeShippingThreshold.clamp(0.0, 1000.0);
     if (lowStockThreshold != null) {
       _lowStockThreshold = lowStockThreshold.clamp(1, 200);
+    }
+    if (androidDownloadUrl != null) {
+      _androidDownloadUrl = androidDownloadUrl.trim();
     }
     if (customCategories != null && customCategories.isNotEmpty) {
       _customCategories = customCategories;
@@ -802,6 +817,7 @@ function doPost(e) {
     await _prefs?.setString('store_name', _storeName);
     await _prefs?.setDouble('tax_rate', _taxRate);
     await _prefs?.setDouble('free_shipping', _freeShippingThreshold);
+    await _prefs?.setString('android_download_url', _androidDownloadUrl);
     if (_firebaseReady) {
       await FirebaseFirestore.instance
           .collection('app_config')
@@ -811,6 +827,7 @@ function doPost(e) {
             'taxRate': _taxRate,
             'freeShippingThreshold': _freeShippingThreshold,
             'lowStockThreshold': _lowStockThreshold,
+            'androidDownloadUrl': _androidDownloadUrl,
             'customCategories': _customCategories,
             'customDeliveryTags': _customDeliveryTags,
           }, SetOptions(merge: true))

@@ -98,16 +98,20 @@ class WishlistScreen extends StatelessWidget {
                     itemCount: items.length,
                     itemBuilder: (_, i) {
                       final product = items[i];
-                      return StaggeredFadeSlide(
+                      return ScrollWaveCard(
                         index: i,
-                        child: ProductCard(
-                          product: product,
-                          heroPrefix: 'wish',
-                          onTap: () => Navigator.of(context).push(
-                            MotionRoute.slideFade(
-                              ProductDetailScreen(
-                                product: product,
-                                heroPrefix: 'wish',
+                        child: Builder(
+                          builder: (cardCtx) => ProductCard(
+                            product: product,
+                            heroPrefix: 'wish',
+                            onTap: () => Navigator.of(context).push(
+                              MotionRoute.containerMorph(
+                                sourceContext: cardCtx,
+                                startRadius: context.storeTokens.cardRadius,
+                                page: ProductDetailScreen(
+                                  product: product,
+                                  heroPrefix: 'wish',
+                                ),
                               ),
                             ),
                           ),

@@ -285,6 +285,7 @@ class Product {
     this.galleryUrls = const [],
     this.localImageBase64,
     this.variants = const ['Standard'],
+    this.variantImages = const {},
     this.stock = 20,
     this.rating = 4.7,
     this.reviewCount = 24,
@@ -305,6 +306,8 @@ class Product {
   final List<String> galleryUrls;
   final String? localImageBase64;
   final List<String> variants;
+  /// Optional photo per variant (variant label -> http URL or data:image/...;base64,...).
+  final Map<String, String> variantImages;
   final int stock;
   final double rating;
   final int reviewCount;
@@ -312,6 +315,18 @@ class Product {
   final List<String> tags;
   final bool isFeatured;
   final DateTime createdAt;
+
+  String? imageForVariant(String variant) {
+    final target = variant.trim().toLowerCase();
+    if (target.isEmpty || variantImages.isEmpty) return null;
+    for (final entry in variantImages.entries) {
+      if (entry.key.trim().toLowerCase() == target &&
+          entry.value.trim().isNotEmpty) {
+        return entry.value.trim();
+      }
+    }
+    return null;
+  }
 
   List<String> get allGalleryUrls {
     final seen = <String>{};
@@ -342,6 +357,7 @@ class Product {
     List<String>? galleryUrls,
     String? localImageBase64,
     List<String>? variants,
+    Map<String, String>? variantImages,
     int? stock,
     double? rating,
     int? reviewCount,
@@ -362,6 +378,7 @@ class Product {
       galleryUrls: galleryUrls ?? this.galleryUrls,
       localImageBase64: localImageBase64 ?? this.localImageBase64,
       variants: variants ?? this.variants,
+      variantImages: variantImages ?? this.variantImages,
       stock: stock ?? this.stock,
       rating: rating ?? this.rating,
       reviewCount: reviewCount ?? this.reviewCount,
@@ -384,6 +401,7 @@ class Product {
         'galleryUrls': galleryUrls,
         'localImageBase64': localImageBase64,
         'variants': variants,
+        'variantImages': variantImages,
         'stock': stock,
         'rating': rating,
         'reviewCount': reviewCount,
@@ -411,6 +429,7 @@ class Product {
       variants: (map['variants'] as List<dynamic>? ?? const ['Standard'])
           .map((e) => e.toString())
           .toList(),
+      variantImages: _parseVariantImages(map['variantImages']),
       stock: (map['stock'] as num?)?.toInt() ?? 0,
       rating: (map['rating'] as num?)?.toDouble() ?? 4.5,
       reviewCount: (map['reviewCount'] as num?)?.toInt() ?? 0,
@@ -423,6 +442,19 @@ class Product {
           DateTime.tryParse((map['createdAt'] ?? '').toString()) ??
           DateTime.now(),
     );
+  }
+
+  static Map<String, String> _parseVariantImages(dynamic raw) {
+    if (raw is! Map) return const {};
+    final out = <String, String>{};
+    raw.forEach((k, v) {
+      final key = (k ?? '').toString().trim();
+      final val = (v ?? '').toString().trim();
+      if (key.isNotEmpty && val.isNotEmpty) {
+        out[key] = val;
+      }
+    });
+    return out;
   }
 }
 

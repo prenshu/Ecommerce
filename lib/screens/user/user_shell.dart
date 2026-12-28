@@ -203,7 +203,7 @@ class _UserShellState extends State<UserShell> {
           const Positioned.fill(
             child: FloatingAmbientBackdrop(subtle: true),
           ),
-          _SmoothTabStack(
+          DirectionalTabStack(
             index: _tabIndex,
             children: pages,
           ),
@@ -269,17 +269,19 @@ class _UserShellState extends State<UserShell> {
                 label: 'Open Shopping Cart',
                 child: Tooltip(
                   message: 'Shopping Cart',
-                  child: GestureDetector(
-                    onTap: _openCart,
-                    child: GlassContainer(
-                      padding: const EdgeInsets.all(12),
-                      borderRadius: 18,
-                      child: AnimatedNumericBadge(
-                        count: shellData.cartCount,
-                        child: Icon(
-                          Icons.shopping_bag_outlined,
-                          size: 22,
-                          color: tokens.buyActionColor,
+                  child: FlyToBagTarget(
+                    child: GestureDetector(
+                      onTap: _openCart,
+                      child: GlassContainer(
+                        padding: const EdgeInsets.all(12),
+                        borderRadius: 18,
+                        child: AnimatedNumericBadge(
+                          count: shellData.cartCount,
+                          child: Icon(
+                            Icons.shopping_bag_outlined,
+                            size: 22,
+                            color: tokens.buyActionColor,
+                          ),
                         ),
                       ),
                     ),
@@ -354,71 +356,6 @@ class _UserShellState extends State<UserShell> {
           ),
         ],
       ),
-      ),
-    );
-  }
-}
-
-class _SmoothTabStack extends StatefulWidget {
-  const _SmoothTabStack({required this.index, required this.children});
-
-  final int index;
-  final List<Widget> children;
-
-  @override
-  State<_SmoothTabStack> createState() => _SmoothTabStackState();
-}
-
-class _SmoothTabStackState extends State<_SmoothTabStack>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-  late final Animation<double> _fade;
-  late final Animation<Offset> _slide;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 190),
-      value: 1.0,
-    );
-    final curved = CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic);
-    _fade = Tween<double>(begin: 0.65, end: 1.0).animate(curved);
-    _slide = Tween<Offset>(
-      begin: const Offset(0, 0.015),
-      end: Offset.zero,
-    ).animate(curved);
-  }
-
-  @override
-  void didUpdateWidget(covariant _SmoothTabStack oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.index != widget.index) {
-      _ctrl.forward(from: 0.0);
-    }
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return RepaintBoundary(
-      child: FadeTransition(
-        opacity: _fade,
-        child: SlideTransition(
-          position: _slide,
-          child: IndexedStack(
-            index: widget.index,
-            children: [
-              for (final child in widget.children) RepaintBoundary(child: child),
-            ],
-          ),
-        ),
       ),
     );
   }

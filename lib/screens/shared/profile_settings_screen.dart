@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../models/models.dart';
 import '../../services/app_state.dart';
@@ -349,6 +350,9 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
     final lowStockCtrl = TextEditingController(
       text: '${state.lowStockThreshold}',
     );
+    final downloadUrlCtrl = TextEditingController(
+      text: state.androidDownloadUrl,
+    );
     final key = GlobalKey<FormState>();
 
     await showDialog<void>(
@@ -394,6 +398,27 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                 validator: (v) =>
                     Validators.nonNegativeInt(v, label: 'Threshold'),
               ),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: downloadUrlCtrl,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  labelText: 'Android Download URL (Optional)',
+                  hintText: 'https://github.com/.../snapmart.apk',
+                  helperText: 'Updates the website Download button live',
+                ),
+                validator: (v) {
+                  final trimmed = (v ?? '').trim();
+                  if (trimmed.isEmpty) return null;
+                  final uri = Uri.tryParse(trimmed);
+                  if (uri == null ||
+                      (uri.scheme != 'https' && uri.scheme != 'http') ||
+                      uri.host.isEmpty) {
+                    return 'Enter a valid http/https URL or leave blank';
+                  }
+                  return null;
+                },
+              ),
             ],
           ),
         ),
@@ -412,6 +437,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                 taxRate: double.parse(taxCtrl.text) / 100.0,
                 freeShippingThreshold: double.parse(shipCtrl.text),
                 lowStockThreshold: int.parse(lowStockCtrl.text),
+                androidDownloadUrl: downloadUrlCtrl.text.trim(),
               );
               if (!ctx.mounted) return;
               Navigator.pop(ctx);
@@ -814,25 +840,30 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SquashSwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  secondary: Icon(
-                    state.isDarkMode
-                        ? Icons.dark_mode_rounded
-                        : Icons.light_mode_rounded,
+                Builder(
+                  builder: (toggleCtx) => SquashSwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    secondary: Icon(
+                      state.isDarkMode
+                          ? Icons.dark_mode_rounded
+                          : Icons.light_mode_rounded,
+                    ),
+                    title: const Text(
+                      'Dark Mode',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      state.isDarkMode
+                          ? 'Sleek dark surface active'
+                          : 'Clean light mode active',
+                      style: TextStyle(fontSize: 12, color: tokens.textMuted),
+                    ),
+                    value: state.isDarkMode,
+                    onChanged: (v) => ThemeRevealScope.toggleWithReveal(
+                      originContext: toggleCtx,
+                      toggleTheme: () => state.toggleDarkMode(v),
+                    ),
                   ),
-                  title: const Text(
-                    'Dark Mode',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: Text(
-                    state.isDarkMode
-                        ? 'Sleek dark surface active'
-                        : 'Clean light mode active',
-                    style: TextStyle(fontSize: 12, color: tokens.textMuted),
-                  ),
-                  value: state.isDarkMode,
-                  onChanged: (v) => state.toggleDarkMode(v),
                 ),
                 const Divider(),
                 const SizedBox(height: 4),
@@ -1107,6 +1138,37 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                   title: const Text('Change Password'),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => _changePasswordModal(state),
+                ),
+                const Divider(),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.share_rounded),
+                  title: Text('Share ${state.storeName} App'),
+                  subtitle: const Text(
+                    'Send the download website link to friends',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () async {
+                    final shareUrl = state.appShareUrl;
+                    final shareText =
+                        'Download ${state.storeName} to shop, place orders with 2FA checkout, and track deliveries live!\n$shareUrl';
+                    final messenger = ScaffoldMessenger.of(context);
+                    try {
+                      await SharePlus.instance.share(
+                        ShareParams(
+                          text: shareText,
+                          subject: 'Download ${state.storeName}',
+                        ),
+                      );
+                    } catch (_) {
+                      await Clipboard.setData(ClipboardData(text: shareText));
+                      messenger.showSnackBar(
+                        const SnackBar(
+                          content: Text('App download link copied!'),
+                        ),
+                      );
+                    }
+                  },
                 ),
                 if (widget.onOpenSupport != null) ...[
                   const Divider(),

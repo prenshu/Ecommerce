@@ -51,14 +51,17 @@ class _EcommerceAppState extends State<EcommerceApp> {
     //   https://ecommerce69-5a7ad.web.app/product/<id>
     //   https://ecommerce69-5a7ad.web.app/?product=<id>
     //   snapmart://product/<id>
+    //   snapmart://open (launches app normally)
+    final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
     String? productId;
-    if (uri.scheme == 'snapmart' && uri.host == 'product') {
-      if (uri.pathSegments.isNotEmpty) {
-        productId = uri.pathSegments.first;
+    if (uri.scheme == 'snapmart' && uri.host == 'open') {
+      return;
+    } else if (uri.scheme == 'snapmart' && uri.host == 'product') {
+      if (segments.isNotEmpty) {
+        productId = segments.first;
       }
-    } else if (uri.pathSegments.length >= 2 &&
-        uri.pathSegments[0] == 'product') {
-      productId = uri.pathSegments[1];
+    } else if (segments.length >= 2 && segments[0] == 'product') {
+      productId = segments[1];
     } else if (uri.queryParameters.containsKey('product')) {
       productId = uri.queryParameters['product'];
     }
@@ -111,8 +114,11 @@ class _EcommerceAppState extends State<EcommerceApp> {
               glassLevel: view.glassLevel,
             ),
             themeMode: view.isDarkMode ? ThemeMode.dark : ThemeMode.light,
-            themeAnimationDuration: const Duration(milliseconds: 380),
-            themeAnimationCurve: Curves.easeInOutCubic,
+            themeAnimationDuration: const Duration(milliseconds: 0),
+            themeAnimationCurve: Curves.linear,
+            builder: (_, child) => ThemeRevealScope(
+              child: child ?? const SizedBox.shrink(),
+            ),
             home: AnimatedSwitcher(
               duration: const Duration(milliseconds: 420),
               switchInCurve: Curves.easeOutCubic,
