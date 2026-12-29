@@ -497,12 +497,18 @@ class ThemeSurfaceCard extends StatelessWidget {
         : inner;
 
     if (onTap == null) return card;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(radius),
-        onTap: onTap,
-        child: card,
+    return LiquidTouchSurface(
+      mode: LiquidTouchMode.card,
+      borderRadius: radius,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(radius),
+          splashColor: Colors.transparent,
+          highlightColor: Colors.transparent,
+          onTap: onTap,
+          child: card,
+        ),
       ),
     );
   }
@@ -696,7 +702,7 @@ class AnimatedNumericBadge extends StatelessWidget {
   }
 }
 
-class BuyPrimaryButton extends StatefulWidget {
+class BuyPrimaryButton extends StatelessWidget {
   const BuyPrimaryButton({
     super.key,
     required this.label,
@@ -713,98 +719,87 @@ class BuyPrimaryButton extends StatefulWidget {
   final bool isLoading;
 
   @override
-  State<BuyPrimaryButton> createState() => _BuyPrimaryButtonState();
-}
-
-class _BuyPrimaryButtonState extends State<BuyPrimaryButton> {
-  bool _pressed = false;
-
-  @override
   Widget build(BuildContext context) {
     final tokens = context.storeTokens;
-    final enabled = widget.onPressed != null && !widget.isLoading;
+    final enabled = onPressed != null && !isLoading;
 
-    return GestureDetector(
-      onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
-      onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
-      onTapCancel: () => setState(() => _pressed = false),
-      child: AnimatedScale(
-        scale: _pressed ? 0.96 : 1.0,
-        duration: const Duration(milliseconds: 110),
-        child: Container(
-          decoration: tokens.isBrutalist && enabled
-              ? BoxDecoration(
-                  borderRadius: BorderRadius.circular(tokens.buttonRadius),
-                  boxShadow: [
-                    BoxShadow(
-                      color: tokens.borderColor,
-                      offset: const Offset(3, 3),
-                    ),
-                  ],
-                )
-              : (enabled && tokens.buyGradient != null)
-                  ? BoxDecoration(
-                      gradient: tokens.buyGradient,
-                      borderRadius: BorderRadius.circular(tokens.buttonRadius),
-                      boxShadow: [
-                        BoxShadow(
-                          color: tokens.buyGradient!.colors.last
-                              .withValues(alpha: 0.28),
-                          blurRadius: 12,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    )
-                  : null,
-          child: ElevatedButton(
-            onPressed: enabled ? widget.onPressed : null,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: (enabled && tokens.buyGradient != null)
-                  ? Colors.transparent
-                  : tokens.buyActionColor,
-              shadowColor: Colors.transparent,
-              foregroundColor: tokens.buyActionForeground,
-              padding: EdgeInsets.symmetric(
-                horizontal: widget.compact ? 12 : 20,
-                vertical: widget.compact ? 10 : 14,
-              ),
-              shape: RoundedRectangleBorder(
+    return LiquidTouchSurface(
+      mode: LiquidTouchMode.pill,
+      borderRadius: tokens.buttonRadius,
+      enabled: enabled,
+      child: Container(
+        decoration: tokens.isBrutalist && enabled
+            ? BoxDecoration(
                 borderRadius: BorderRadius.circular(tokens.buttonRadius),
-                side: tokens.isBrutalist
-                    ? BorderSide(color: tokens.borderColor, width: 2)
-                    : BorderSide.none,
-              ),
-            ),
-            child: widget.isLoading
-                ? SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: tokens.buyActionForeground,
-                    ),
-                  )
-                : Row(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (widget.icon != null) ...[
-                        Icon(widget.icon, size: widget.compact ? 16 : 18),
-                        const SizedBox(width: 6),
-                      ],
-                      Flexible(
-                        child: Text(
-                          widget.label,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: widget.compact ? 12.5 : 14.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
+                boxShadow: [
+                  BoxShadow(
+                    color: tokens.borderColor,
+                    offset: const Offset(3, 3),
+                  ),
+                ],
+              )
+            : (enabled && tokens.buyGradient != null)
+                ? BoxDecoration(
+                    gradient: tokens.buyGradient,
+                    borderRadius: BorderRadius.circular(tokens.buttonRadius),
+                    boxShadow: [
+                      BoxShadow(
+                        color: tokens.buyGradient!.colors.last
+                            .withValues(alpha: 0.28),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
                       ),
                     ],
-                  ),
+                  )
+                : null,
+        child: ElevatedButton(
+          onPressed: enabled ? onPressed : null,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: (enabled && tokens.buyGradient != null)
+                ? Colors.transparent
+                : tokens.buyActionColor,
+            shadowColor: Colors.transparent,
+            foregroundColor: tokens.buyActionForeground,
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 12 : 20,
+              vertical: compact ? 10 : 14,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(tokens.buttonRadius),
+              side: tokens.isBrutalist
+                  ? BorderSide(color: tokens.borderColor, width: 2)
+                  : BorderSide.none,
+            ),
           ),
+          child: isLoading
+              ? SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: tokens.buyActionForeground,
+                  ),
+                )
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (icon != null) ...[
+                      Icon(icon, size: compact ? 16 : 18),
+                      const SizedBox(width: 6),
+                    ],
+                    Flexible(
+                      child: Text(
+                        label,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: compact ? 12.5 : 14.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
         ),
       ),
     );

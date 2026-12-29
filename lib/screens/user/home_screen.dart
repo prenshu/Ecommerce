@@ -158,28 +158,36 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 // Notifications bell
-                IconButton(
-                  tooltip: 'Order Notifications',
-                  onPressed: widget.onOpenNotifications,
-                  icon: AnimatedNumericBadge(
-                    count: state.unreadNotificationCount,
-                    badgeColor: const Color(0xFFEF4444),
-                    child: Icon(
-                      Icons.notifications_none_rounded,
-                      color: tokens.textPrimary,
+                LiquidTouchSurface(
+                  mode: LiquidTouchMode.icon,
+                  borderRadius: 20,
+                  child: IconButton(
+                    tooltip: 'Order Notifications',
+                    onPressed: widget.onOpenNotifications,
+                    icon: AnimatedNumericBadge(
+                      count: state.unreadNotificationCount,
+                      badgeColor: const Color(0xFFEF4444),
+                      child: Icon(
+                        Icons.notifications_none_rounded,
+                        color: tokens.textPrimary,
+                      ),
                     ),
                   ),
                 ),
                 // Live Cart bag icon with numeric badge
                 FlyToBagTarget(
-                  child: IconButton(
-                    tooltip: 'Shopping Bag',
-                    onPressed: widget.onOpenCart,
-                    icon: AnimatedNumericBadge(
-                      count: state.cartCount,
-                      child: Icon(
-                        Icons.shopping_bag_outlined,
-                        color: tokens.textPrimary,
+                  child: LiquidTouchSurface(
+                    mode: LiquidTouchMode.icon,
+                    borderRadius: 20,
+                    child: IconButton(
+                      tooltip: 'Shopping Bag',
+                      onPressed: widget.onOpenCart,
+                      icon: AnimatedNumericBadge(
+                        count: state.cartCount,
+                        child: Icon(
+                          Icons.shopping_bag_outlined,
+                          color: tokens.textPrimary,
+                        ),
                       ),
                     ),
                   ),
@@ -193,32 +201,30 @@ class _HomeScreenState extends State<HomeScreen> {
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            child: GlassContainer(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: LiquidTouchSurface(
+              mode: LiquidTouchMode.pill,
               borderRadius: tokens.buttonRadius,
-              child: Row(
-                children: [
-                  Icon(Icons.search_rounded, color: tokens.textMuted),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => widget.onOpenSearch(),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: Text(
-                          'Search products, brands, or tags...',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: tokens.textMuted,
-                            fontSize: 13.5,
-                          ),
+              onTap: () => widget.onOpenSearch(),
+              child: GlassContainer(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                borderRadius: tokens.buttonRadius,
+                child: Row(
+                  children: [
+                    Icon(Icons.search_rounded, color: tokens.textMuted),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Search products, brands, or tags...',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: tokens.textMuted,
+                          fontSize: 13.5,
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -583,31 +589,36 @@ class _HomeScreenState extends State<HomeScreen> {
               itemBuilder: (_, i) {
                 final cat = state.categories[i];
                 final selected = _selectedCategory == cat;
-                return AnimatedScale(
-                  scale: selected ? 1.05 : 1.0,
-                  duration: const Duration(milliseconds: 200),
-                  curve: Curves.easeOutBack,
-                  child: ChoiceChip(
-                    label: Text(
-                      cat,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        color: selected
-                            ? tokens.buyActionForeground
-                            : tokens.textPrimary,
+                return LiquidTouchSurface(
+                  mode: LiquidTouchMode.pill,
+                  borderRadius: 20,
+                  enableHaptic: false,
+                  child: AnimatedScale(
+                    scale: selected ? 1.04 : 1.0,
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.easeOutBack,
+                    child: ChoiceChip(
+                      label: Text(
+                        cat,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: selected
+                              ? tokens.buyActionForeground
+                              : tokens.textPrimary,
+                        ),
                       ),
+                      selected: selected,
+                      selectedColor: tokens.buyActionColor,
+                      backgroundColor: tokens.surfaceCard,
+                      side: BorderSide(
+                        color: selected ? tokens.buyActionColor : tokens.borderColor,
+                        width: tokens.borderWidth,
+                      ),
+                      onSelected: (_) {
+                        HapticFeedback.selectionClick();
+                        setState(() => _selectedCategory = cat);
+                      },
                     ),
-                    selected: selected,
-                    selectedColor: tokens.buyActionColor,
-                    backgroundColor: tokens.surfaceCard,
-                    side: BorderSide(
-                      color: selected ? tokens.buyActionColor : tokens.borderColor,
-                      width: tokens.borderWidth,
-                    ),
-                    onSelected: (_) {
-                      HapticFeedback.selectionClick();
-                      setState(() => _selectedCategory = cat);
-                    },
                   ),
                 );
               },

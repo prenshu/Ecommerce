@@ -284,7 +284,9 @@ class _UserShellState extends State<UserShell> {
                 label: '24/7 AI & Live Support',
                 child: Tooltip(
                   message: '24/7 AI & Live Support',
-                  child: GestureDetector(
+                  child: LiquidTouchSurface(
+                    mode: LiquidTouchMode.icon,
+                    borderRadius: 18,
                     onTap: _openSupport,
                     child: GlassContainer(
                       padding: const EdgeInsets.all(11),
@@ -312,7 +314,9 @@ class _UserShellState extends State<UserShell> {
                 child: Tooltip(
                   message: 'Shopping Cart',
                   child: FlyToBagTarget(
-                    child: GestureDetector(
+                    child: LiquidTouchSurface(
+                      mode: LiquidTouchMode.icon,
+                      borderRadius: 18,
                       onTap: _openCart,
                       child: GlassContainer(
                         padding: const EdgeInsets.all(12),

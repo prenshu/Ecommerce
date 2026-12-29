@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
@@ -485,21 +486,33 @@ class SlidingPillNavBar extends StatefulWidget {
 }
 
 class _SlidingPillNavBarState extends State<SlidingPillNavBar>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _glideCtrl;
+  late final AnimationController _touchCtrl;
   double _fromIndex = 0;
   double _toIndex = 0;
+  bool _pointerActive = false;
+  double _dragPullX = 0.0;
+  double _dragPullY = 0.0;
+  double _slotW = 72.0;
+  Offset _touchLocal = Offset.zero;
+  int? _activePointer;
+  int _hoveredIndex = 0;
+  int _downIndex = 0;
+  final ValueNotifier<int> _dragTick = ValueNotifier<int>(0);
 
   @override
   void initState() {
     super.initState();
     _fromIndex = widget.selectedIndex.toDouble();
     _toIndex = _fromIndex;
+    _hoveredIndex = widget.selectedIndex;
     _glideCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 340),
       value: 1.0,
     );
+    _touchCtrl = AnimationController.unbounded(vsync: this, value: 0.0);
   }
 
   @override
@@ -509,6 +522,7 @@ class _SlidingPillNavBarState extends State<SlidingPillNavBar>
       final t = Curves.easeInOutCubic.transform(_glideCtrl.value);
       _fromIndex = _fromIndex + (_toIndex - _fromIndex) * t;
       _toIndex = widget.selectedIndex.toDouble();
+      _hoveredIndex = widget.selectedIndex;
       final distance = (_toIndex - _fromIndex).abs();
       // Scale glide duration smoothly with distance so jumping 1 or 4 tabs always feels fluid
       final ms = (280 + distance * 65).round().clamp(340, 520);
@@ -520,18 +534,88 @@ class _SlidingPillNavBarState extends State<SlidingPillNavBar>
   @override
   void dispose() {
     _glideCtrl.dispose();
+    _touchCtrl.dispose();
+    _dragTick.dispose();
     super.dispose();
+  }
+
+  double _elastic(double raw, double maxVal, double resistance) {
+    if (raw == 0 || maxVal <= 0) return 0;
+    return maxVal * (raw / (raw.abs() + resistance));
+  }
+
+  void _onPointerDown(PointerDownEvent e, int count) {
+    if (_activePointer != null) return;
+    _activePointer = e.pointer;
+    _pointerActive = true;
+    _touchLocal = e.localPosition;
+    _hoveredIndex = (e.localPosition.dx / _slotW).floor().clamp(0, count - 1);
+    _downIndex = _hoveredIndex;
+    _dragPullX = 0.0;
+    _dragPullY = 0.0;
+    _dragTick.value++;
+    _touchCtrl.animateWith(
+      SpringSimulation(
+        const SpringDescription(mass: 1.0, stiffness: 520.0, damping: 28.0),
+        _touchCtrl.value,
+        1.0,
+        0.0,
+      ),
+    );
+  }
+
+  void _onPointerMove(PointerMoveEvent e, int count) {
+    if (e.pointer != _activePointer) return;
+    _touchLocal = e.localPosition;
+    final idx = (e.localPosition.dx / _slotW).floor().clamp(0, count - 1);
+    final slotCenter = (idx + 0.5) * _slotW;
+    _dragPullX = _elastic(e.localPosition.dx - slotCenter, 9.0, 26.0);
+    _dragPullY = _elastic(e.localPosition.dy - 26.0, 5.5, 22.0);
+    if (idx != _hoveredIndex) {
+      _hoveredIndex = idx;
+      HapticFeedback.selectionClick();
+      final t = Curves.easeInOutCubic.transform(_glideCtrl.value);
+      _fromIndex = _fromIndex + (_toIndex - _fromIndex) * t;
+      _toIndex = idx.toDouble();
+      _glideCtrl.duration = const Duration(milliseconds: 220);
+      _glideCtrl.forward(from: 0.0);
+    }
+    _dragTick.value++;
+  }
+
+  void _onPointerEnd(int pointer, {bool commit = true, int count = 5}) {
+    if (pointer != _activePointer) return;
+    _activePointer = null;
+    _pointerActive = false;
+    final targetIdx = _hoveredIndex.clamp(0, count - 1);
+    final draggedToOther = targetIdx != _downIndex;
+    _dragPullX = 0.0;
+    _dragPullY = 0.0;
+    _touchCtrl.animateWith(
+      SpringSimulation(
+        const SpringDescription(mass: 1.0, stiffness: 420.0, damping: 21.0),
+        _touchCtrl.value,
+        0.0,
+        -0.4,
+      ),
+    );
+    _dragTick.value++;
+    if (commit && draggedToOther && targetIdx != widget.selectedIndex) {
+      widget.onTap(targetIdx);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.storeTokens;
     final count = widget.items.length;
+    final merged = Listenable.merge([_glideCtrl, _touchCtrl, _dragTick]);
 
     return RepaintBoundary(
       child: LayoutBuilder(
         builder: (context, constraints) {
           final slotW = constraints.maxWidth / count;
+          _slotW = slotW;
           const barHeight = 52.0;
           const vPad = 2.0;
           final basePillW = slotW - 4;
@@ -548,93 +632,132 @@ class _SlidingPillNavBarState extends State<SlidingPillNavBar>
             child: const SizedBox.expand(),
           );
 
-          return SizedBox(
-            height: barHeight,
-            child: Stack(
-              children: [
-                // Pure GPU Transform-composited gliding pill with smooth mid-flight stretch & squash
-                AnimatedBuilder(
-                  animation: _glideCtrl,
-                  child: pillBase,
-                  builder: (_, child) {
-                    final eased = Curves.easeInOutCubic.transform(_glideCtrl.value);
-                    final current = _fromIndex + (_toIndex - _fromIndex) * eased;
-                    final pulse = math.sin(_glideCtrl.value * math.pi);
-                    final distance = (_toIndex - _fromIndex).abs().clamp(0.0, 4.0);
-                    final stretchX =
-                        1.0 + pulse * (0.14 + 0.04 * distance).clamp(0.0, 0.28);
-                    final squashY = 1.0 - pulse * 0.12;
+          return Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (e) => _onPointerDown(e, count),
+            onPointerMove: (e) => _onPointerMove(e, count),
+            onPointerUp: (e) => _onPointerEnd(e.pointer, commit: true, count: count),
+            onPointerCancel: (e) =>
+                _onPointerEnd(e.pointer, commit: false, count: count),
+            child: SizedBox(
+              height: barHeight,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  // Pure GPU Transform-composited gliding liquid pill with stretch & magnetic follow
+                  AnimatedBuilder(
+                    animation: merged,
+                    child: pillBase,
+                    builder: (_, child) {
+                      final eased = Curves.easeInOutCubic.transform(_glideCtrl.value);
+                      final current = _fromIndex + (_toIndex - _fromIndex) * eased;
+                      final pulse = math.sin(_glideCtrl.value * math.pi);
+                      final distance = (_toIndex - _fromIndex).abs().clamp(0.0, 4.0);
+                      final touch = _touchCtrl.value;
+                      final touchClamped = touch.clamp(0.0, 1.0);
+                      final pullNormX = (_dragPullX.abs() / 9.0).clamp(0.0, 1.0);
+                      final pullNormY = (_dragPullY.abs() / 5.5).clamp(0.0, 1.0);
 
-                    final x = current * slotW + 2.0;
-                    return Transform.translate(
-                      offset: Offset(x, vPad),
-                      child: SizedBox(
-                        width: basePillW,
-                        height: pillH,
-                        child: Transform.scale(
-                          scaleX: stretchX,
-                          scaleY: squashY,
-                          child: child,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-                // Fixed-slot tab buttons (zero layout shift on tap!)
-                Row(
-                  children: List.generate(count, (i) {
-                    final item = widget.items[i];
-                    final selected = i == widget.selectedIndex;
-                    final fg =
-                        selected ? tokens.buyActionForeground : tokens.textMuted;
+                      final pressScale = 1.0 + touch * 0.085;
+                      final stretchX = (1.0 +
+                              pulse * (0.14 + 0.04 * distance).clamp(0.0, 0.28) +
+                              pullNormX * 0.10 * touchClamped -
+                              pullNormY * 0.04 * touchClamped) *
+                          pressScale;
+                      final squashY = (1.0 -
+                              pulse * 0.12 +
+                              pullNormY * 0.10 * touchClamped -
+                              pullNormX * 0.04 * touchClamped) *
+                          pressScale;
 
-                    return Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          if (!selected) {
-                            HapticFeedback.selectionClick();
-                          }
-                          widget.onTap(i);
-                        },
-                        child: Center(
-                          child: AnimatedScale(
-                            scale: selected ? 1.04 : 0.96,
-                            duration: const Duration(milliseconds: 200),
-                            curve: Curves.easeOutCubic,
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _BadgeDotWrapper(
-                                  count: item.badgeCount,
-                                  child: Icon(
-                                    selected ? item.activeIcon : item.icon,
-                                    size: widget.iconSize,
-                                    color: fg,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  item.label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: widget.labelFontSize,
-                                    fontWeight: selected
-                                        ? FontWeight.w800
-                                        : FontWeight.w600,
-                                    color: fg,
-                                  ),
-                                ),
-                              ],
+                      final x = current * slotW + 2.0 + _dragPullX * touchClamped;
+                      final y = vPad + _dragPullY * touchClamped;
+                      final pillLocalX = (_touchLocal.dx - x).clamp(0.0, basePillW);
+                      final pillLocalY = (_touchLocal.dy - y).clamp(0.0, pillH);
+
+                      return Transform.translate(
+                        offset: Offset(x, y),
+                        child: SizedBox(
+                          width: basePillW,
+                          height: pillH,
+                          child: Transform.scale(
+                            scaleX: stretchX.clamp(0.85, 1.40),
+                            scaleY: squashY.clamp(0.85, 1.25),
+                            child: CustomPaint(
+                              foregroundPainter: touchClamped > 0.01
+                                  ? _LiquidSpecularPainter(
+                                      intensity: touchClamped,
+                                      localPosition: Offset(pillLocalX, pillLocalY),
+                                      radius: 18,
+                                      isDark: true,
+                                      tint: Colors.white,
+                                    )
+                                  : null,
+                              child: child,
                             ),
                           ),
                         ),
-                      ),
-                    );
-                  }),
-                ),
-              ],
+                      );
+                    },
+                  ),
+                  // Fixed-slot tab buttons (zero layout shift on tap!)
+                  Row(
+                    children: List.generate(count, (i) {
+                      final item = widget.items[i];
+                      final selected = _pointerActive
+                          ? i == _hoveredIndex
+                          : i == widget.selectedIndex;
+                      final fg =
+                          selected ? tokens.buyActionForeground : tokens.textMuted;
+
+                      return Expanded(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            if (i != widget.selectedIndex) {
+                              HapticFeedback.selectionClick();
+                            }
+                            widget.onTap(i);
+                          },
+                          child: Center(
+                            child: AnimatedScale(
+                              scale: selected ? 1.06 : 0.96,
+                              duration: const Duration(milliseconds: 180),
+                              curve: Curves.easeOutCubic,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _BadgeDotWrapper(
+                                    count: item.badgeCount,
+                                    child: Icon(
+                                      selected ? item.activeIcon : item.icon,
+                                      size: widget.iconSize,
+                                      color: fg,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    item.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: widget.labelFontSize,
+                                      fontWeight: selected
+                                          ? FontWeight.w800
+                                          : FontWeight.w600,
+                                      color: fg,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                  ),
+                ],
+              ),
             ),
           );
         },
@@ -683,47 +806,385 @@ class _BadgeDotWrapper extends StatelessWidget {
   }
 }
 
-/// Tactile 3D press/hover micro-interaction wrapper (compositor-accelerated).
-class TactilePressWrapper extends StatefulWidget {
-  const TactilePressWrapper({
+/// Preset tuning profiles for [LiquidTouchSurface].
+enum LiquidTouchMode {
+  /// Elastic magnetic stretch, inflate & luminous rim (pills, buttons, chips).
+  pill,
+
+  /// Gentle magnetic drift, subtle 3D tilt & scroll-safe release (cards, banners).
+  card,
+
+  /// Snappy pop, magnetic follow & crisp specular highlight (floating icons).
+  icon,
+}
+
+/// Apple Liquid Glass / ColorOS-style elastic magnetic touch response wrapper.
+///
+/// Uses raw [Listener] pointer events so it never steals taps or fights
+/// scrollables. Animates purely via GPU [Transform] + a lightweight specular
+/// [CustomPaint] rim/spotlight driven by a damped [SpringSimulation].
+class LiquidTouchSurface extends StatefulWidget {
+  const LiquidTouchSurface({
     super.key,
     required this.child,
+    this.mode = LiquidTouchMode.pill,
+    this.borderRadius,
+    this.enabled = true,
+    this.enableHaptic,
     this.onTap,
+    this.glowColor,
   });
 
   final Widget child;
+  final LiquidTouchMode mode;
+  final double? borderRadius;
+  final bool enabled;
+  final bool? enableHaptic;
   final VoidCallback? onTap;
+  final Color? glowColor;
 
   @override
-  State<TactilePressWrapper> createState() => _TactilePressWrapperState();
+  State<LiquidTouchSurface> createState() => _LiquidTouchSurfaceState();
 }
 
-class _TactilePressWrapperState extends State<TactilePressWrapper> {
-  bool _pressed = false;
+class _LiquidTouchSurfaceState extends State<LiquidTouchSurface>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _springCtrl;
+  final ValueNotifier<int> _paintTick = ValueNotifier<int>(0);
+  late final Listenable _animListenable;
+  Offset _downGlobal = Offset.zero;
+  Offset _localPos = Offset.zero;
+  Offset _dragOffset = Offset.zero;
+  Offset _releaseOrigin = Offset.zero;
+  Size _widgetSize = Size.zero;
+  bool _pressing = false;
+  bool _releasedByScroll = false;
   bool _hovered = false;
+  int? _activePointer;
+
+  double get _pressScale => switch (widget.mode) {
+        LiquidTouchMode.pill => 1.055,
+        LiquidTouchMode.card => 1.028,
+        LiquidTouchMode.icon => 1.095,
+      };
+
+  double get _maxDrag => switch (widget.mode) {
+        LiquidTouchMode.pill => 12.0,
+        LiquidTouchMode.card => 7.5,
+        LiquidTouchMode.icon => 10.0,
+      };
+
+  double get _dragResistance => switch (widget.mode) {
+        LiquidTouchMode.pill => 36.0,
+        LiquidTouchMode.card => 44.0,
+        LiquidTouchMode.icon => 30.0,
+      };
+
+  double get _maxStretch => switch (widget.mode) {
+        LiquidTouchMode.pill => 0.13,
+        LiquidTouchMode.card => 0.042,
+        LiquidTouchMode.icon => 0.10,
+      };
+
+  bool get _releaseOnScroll => widget.mode == LiquidTouchMode.card;
+
+  bool get _useHaptic =>
+      widget.enableHaptic ?? (widget.mode != LiquidTouchMode.card);
+
+  @override
+  void initState() {
+    super.initState();
+    _springCtrl = AnimationController.unbounded(vsync: this, value: 0.0);
+    _animListenable = Listenable.merge([_springCtrl, _paintTick]);
+  }
+
+  @override
+  void dispose() {
+    _springCtrl.dispose();
+    _paintTick.dispose();
+    super.dispose();
+  }
+
+  double _elastic(double raw) {
+    if (raw == 0) return 0;
+    return _maxDrag * (raw / (raw.abs() + _dragResistance));
+  }
+
+  void _measureSize() {
+    final ro = context.findRenderObject();
+    if (ro is RenderBox && ro.hasSize) {
+      _widgetSize = ro.size;
+    }
+  }
+
+  void _onDown(PointerDownEvent e) {
+    if (!widget.enabled || _activePointer != null) return;
+    _measureSize();
+    _activePointer = e.pointer;
+    _pressing = true;
+    _releasedByScroll = false;
+    _downGlobal = e.position;
+    _localPos = e.localPosition;
+    _dragOffset = Offset.zero;
+    _releaseOrigin = Offset.zero;
+    if (_useHaptic) {
+      HapticFeedback.selectionClick();
+    }
+    _springCtrl.animateWith(
+      SpringSimulation(
+        const SpringDescription(mass: 1.0, stiffness: 520.0, damping: 28.0),
+        _springCtrl.value,
+        1.0,
+        0.0,
+      ),
+    );
+  }
+
+  void _onMove(PointerMoveEvent e) {
+    if (!widget.enabled || e.pointer != _activePointer || !_pressing) return;
+    final rawDelta = e.position - _downGlobal;
+    if (_releaseOnScroll && rawDelta.distance > 18.0) {
+      _releasedByScroll = true;
+      _release(e.pointer);
+      return;
+    }
+    _localPos = e.localPosition;
+    _dragOffset = Offset(_elastic(rawDelta.dx), _elastic(rawDelta.dy));
+    _paintTick.value++;
+  }
+
+  void _release(int pointer) {
+    if (pointer != _activePointer) return;
+    _activePointer = null;
+    if (!_pressing) return;
+    _pressing = false;
+    _releaseOrigin = _dragOffset;
+    _dragOffset = Offset.zero;
+    _springCtrl.animateWith(
+      SpringSimulation(
+        const SpringDescription(mass: 1.0, stiffness: 420.0, damping: 20.5),
+        _springCtrl.value,
+        0.0,
+        -0.35,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final scale = _pressed ? 0.97 : (_hovered ? 1.012 : 1.0);
+    final tokens = context.storeTokens;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final radius = widget.borderRadius ??
+        switch (widget.mode) {
+          LiquidTouchMode.pill => tokens.buttonRadius,
+          LiquidTouchMode.card => tokens.cardRadius,
+          LiquidTouchMode.icon => 18.0,
+        };
+
+    final inner = widget.onTap != null
+        ? GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onTap,
+            child: widget.child,
+          )
+        : widget.child;
 
     return RepaintBoundary(
       child: MouseRegion(
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (_) => setState(() => _pressed = true),
-          onTapUp: (_) => setState(() => _pressed = false),
-          onTapCancel: () => setState(() => _pressed = false),
-          onTap: widget.onTap,
-          child: AnimatedScale(
-            scale: scale,
-            duration: const Duration(milliseconds: 110),
-            curve: Curves.easeOutCubic,
-            child: widget.child,
+        child: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: _onDown,
+          onPointerMove: _onMove,
+          onPointerUp: (e) => _release(e.pointer),
+          onPointerCancel: (e) => _release(e.pointer),
+          child: AnimatedBuilder(
+            animation: _animListenable,
+            child: inner,
+            builder: (_, child) {
+              final p = _springCtrl.value;
+              final pClamped = p.clamp(0.0, 1.0);
+              final activeOffset = _pressing
+                  ? _dragOffset
+                  : _releaseOrigin * p;
+              final maxD = _maxDrag;
+              final nx = (activeOffset.dx.abs() / maxD).clamp(0.0, 1.0);
+              final ny = (activeOffset.dy.abs() / maxD).clamp(0.0, 1.0);
+
+              final hoverLift = (_hovered && !_pressing && pClamped < 0.02)
+                  ? 1.012
+                  : 1.0;
+              final baseScale =
+                  (1.0 + (_pressScale - 1.0) * p) * hoverLift;
+              final sx = (baseScale *
+                      (1.0 +
+                          _maxStretch * nx -
+                          _maxStretch * 0.42 * ny))
+                  .clamp(0.90, 1.30);
+              final sy = (baseScale *
+                      (1.0 +
+                          _maxStretch * ny -
+                          _maxStretch * 0.42 * nx))
+                  .clamp(0.90, 1.30);
+
+              final matrix = Matrix4.identity();
+              if (widget.mode == LiquidTouchMode.card &&
+                  (activeOffset.dx.abs() > 0.1 ||
+                      activeOffset.dy.abs() > 0.1)) {
+                matrix.setEntry(3, 2, 0.0012);
+                matrix.rotateX(-(activeOffset.dy / maxD) * 0.045);
+                matrix.rotateY((activeOffset.dx / maxD) * 0.045);
+              }
+              matrix.translateByDouble(
+                activeOffset.dx,
+                activeOffset.dy,
+                0.0,
+                1.0,
+              );
+              matrix.scaleByDouble(sx, sy, 1.0, 1.0);
+
+              final glowStrength =
+                  _releasedByScroll ? pClamped * 0.35 : pClamped;
+
+              return Transform(
+                alignment: Alignment.center,
+                transform: matrix,
+                child: CustomPaint(
+                  foregroundPainter: glowStrength > 0.01
+                      ? _LiquidSpecularPainter(
+                          intensity: glowStrength,
+                          localPosition: _localPos == Offset.zero
+                              ? Offset(
+                                  _widgetSize.width / 2,
+                                  _widgetSize.height / 2,
+                                )
+                              : _localPos,
+                          radius: radius,
+                          isDark: isDark,
+                          tint: widget.glowColor ?? Colors.white,
+                        )
+                      : null,
+                  child: child,
+                ),
+              );
+            },
           ),
         ),
       ),
+    );
+  }
+}
+
+class _LiquidSpecularPainter extends CustomPainter {
+  const _LiquidSpecularPainter({
+    required this.intensity,
+    required this.localPosition,
+    required this.radius,
+    required this.isDark,
+    required this.tint,
+  });
+
+  final double intensity;
+  final Offset localPosition;
+  final double radius;
+  final bool isDark;
+  final Color tint;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0 || intensity <= 0.01) return;
+    final rect = Offset.zero & size;
+    final clampedR = radius.clamp(0.0, math.min(size.width, size.height) / 2);
+    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(clampedR));
+
+    // Normalized touch alignment (-1..1) for directional rim sheen
+    final ax = ((localPosition.dx / size.width) * 2.0 - 1.0).clamp(-1.4, 1.4);
+    final ay = ((localPosition.dy / size.height) * 2.0 - 1.0).clamp(-1.4, 1.4);
+
+    canvas.save();
+    canvas.clipRRect(rrect);
+
+    // Soft luminous radial glass spotlight following finger
+    final spotRadius = math.max(size.width, size.height) * 0.85;
+    final spotAlpha = (isDark ? 0.22 : 0.34) * intensity;
+    final spotPaint = Paint()
+      ..shader = RadialGradient(
+        radius: 1.0,
+        colors: [
+          tint.withValues(alpha: spotAlpha),
+          tint.withValues(alpha: spotAlpha * 0.32),
+          tint.withValues(alpha: 0.0),
+        ],
+        stops: const [0.0, 0.45, 1.0],
+      ).createShader(
+        Rect.fromCircle(center: localPosition, radius: spotRadius),
+      );
+    canvas.drawRect(rect, spotPaint);
+
+    // Subtle overall lift brightness on press
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..color = tint.withValues(alpha: (isDark ? 0.05 : 0.07) * intensity),
+    );
+    canvas.restore();
+
+    // Crisp luminous liquid-glass rim highlight oriented toward touch point
+    const strokeW = 1.4;
+    final insetRect = rect.deflate(strokeW / 2);
+    final insetRRect = RRect.fromRectAndRadius(
+      insetRect,
+      Radius.circular(math.max(0.0, clampedR - strokeW / 2)),
+    );
+    final rimAlpha = (isDark ? 0.62 : 0.88) * intensity;
+    final rimPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeW
+      ..shader = LinearGradient(
+        begin: Alignment(ax, ay),
+        end: Alignment(-ax, -ay),
+        stops: const [0.0, 0.45, 1.0],
+        colors: [
+          tint.withValues(alpha: rimAlpha),
+          tint.withValues(alpha: rimAlpha * 0.28),
+          tint.withValues(alpha: rimAlpha * 0.08),
+        ],
+      ).createShader(insetRect);
+    canvas.drawRRect(insetRRect, rimPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _LiquidSpecularPainter oldDelegate) =>
+      oldDelegate.intensity != intensity ||
+      oldDelegate.localPosition != localPosition ||
+      oldDelegate.radius != radius ||
+      oldDelegate.isDark != isDark ||
+      oldDelegate.tint != tint;
+}
+
+/// Tactile liquid-glass press/hover micro-interaction wrapper (compositor-accelerated).
+class TactilePressWrapper extends StatelessWidget {
+  const TactilePressWrapper({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.mode = LiquidTouchMode.card,
+    this.borderRadius,
+  });
+
+  final Widget child;
+  final VoidCallback? onTap;
+  final LiquidTouchMode mode;
+  final double? borderRadius;
+
+  @override
+  Widget build(BuildContext context) {
+    return LiquidTouchSurface(
+      mode: mode,
+      borderRadius: borderRadius,
+      onTap: onTap,
+      child: child,
     );
   }
 }

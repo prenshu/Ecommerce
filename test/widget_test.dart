@@ -1275,4 +1275,60 @@ void main() {
       expect(state.payoutRequests.first.status, PayoutStatus.paid);
     },
   );
+
+  testWidgets(
+    'LiquidTouchSurface stretches on drag, fires onTap, and springs back to rest',
+    (tester) async {
+      var tapped = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.buildTheme(StoreThemeStyle.softMinimalistClay, false),
+          home: Scaffold(
+            body: Center(
+              child: LiquidTouchSurface(
+                mode: LiquidTouchMode.pill,
+                onTap: () => tapped++,
+                child: const SizedBox(
+                  width: 120,
+                  height: 48,
+                  child: Center(child: Text('Cancel')),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final center = tester.getCenter(find.text('Cancel'));
+      final gesture = await tester.startGesture(center);
+      await tester.pump(const Duration(milliseconds: 80));
+      await gesture.moveBy(const Offset(-40, 0));
+      await tester.pump(const Duration(milliseconds: 80));
+
+      final transformDuring = tester.widget<Transform>(
+        find.descendant(
+          of: find.byType(LiquidTouchSurface),
+          matching: find.byType(Transform),
+        ),
+      );
+      expect(transformDuring.transform.storage[12], lessThan(-1.0)); // shifted left
+      expect(transformDuring.transform.storage[0], greaterThan(1.05)); // stretched X
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      final transformAfter = tester.widget<Transform>(
+        find.descendant(
+          of: find.byType(LiquidTouchSurface),
+          matching: find.byType(Transform),
+        ),
+      );
+      expect(transformAfter.transform.storage[12], closeTo(0.0, 0.05));
+      expect(transformAfter.transform.storage[0], closeTo(1.0, 0.05));
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(tapped, 1);
+    },
+  );
 }
