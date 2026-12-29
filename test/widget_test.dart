@@ -132,8 +132,8 @@ void main() {
     expect(find.text('7-Day Revenue Trend'), findsOneWidget);
     expect(find.text('₹0'), findsWidgets);
     expect(find.text('0 (0 active)'), findsOneWidget);
-    expect(find.text('0 items • 0 stock'), findsOneWidget);
-    expect(find.text('0 pending'), findsOneWidget);
+    expect(find.text('0 sellers'), findsOneWidget);
+    expect(find.text('0 shoppers'), findsOneWidget);
     await tester.drag(find.byType(ListView).first, const Offset(0, -350));
     await tester.pumpAndSettle();
     expect(
@@ -630,11 +630,6 @@ void main() {
       await tester.pump();
       expect(lastFilter, 'Active');
 
-      // Tap Return Queue -> filters Returns
-      await tester.tap(find.text('Return Queue'));
-      await tester.pump();
-      expect(lastFilter, 'Returns');
-
       // Tap Gross Revenue -> opens Revenue Breakdown sheet
       await tester.tap(find.text('Gross Revenue'));
       await tester.pumpAndSettle();
@@ -643,11 +638,17 @@ void main() {
       Navigator.of(tester.element(find.text('Revenue Breakdown'))).pop();
       await tester.pumpAndSettle();
 
-      // Tap Catalog & Stock -> opens Stock Health sheet
-      await tester.tap(find.text('Catalog & Stock'));
+      // Tap Sellers -> opens Sellers Management screen
+      await tester.tap(find.text('Sellers'));
       await tester.pumpAndSettle();
-      expect(find.text('Catalog & Stock Health'), findsOneWidget);
-      expect(find.text('Manage Full Catalog'), findsOneWidget);
+      expect(find.text('Sellers Management'), findsOneWidget);
+      Navigator.of(tester.element(find.text('Sellers Management'))).pop();
+      await tester.pumpAndSettle();
+
+      // Tap Shoppers -> opens Shoppers Directory screen
+      await tester.tap(find.text('Shoppers'));
+      await tester.pumpAndSettle();
+      expect(find.text('Shoppers Directory'), findsOneWidget);
     },
   );
 

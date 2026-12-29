@@ -26,7 +26,6 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
   late String _filter;
   String _search = '';
   final _searchCtrl = TextEditingController();
-  final Set<String> _expandedOrderIds = {};
 
   static const _trackingStages = [
     (OrderStatus.placed, 'Placed'),
@@ -69,6 +68,16 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
     };
   }
 
+  String _itemSummary(OrderModel order) {
+    if (order.items.isEmpty) return '0 items';
+    final first = order.items.first.product.name;
+    final totalQty = order.items.fold<int>(0, (s, it) => s + it.quantity);
+    if (order.items.length == 1) {
+      return '$totalQty item${totalQty == 1 ? '' : 's'} • $first';
+    }
+    return '$totalQty items • $first +${order.items.length - 1} more';
+  }
+
   Future<void> _openOrderEditor(
     BuildContext context,
     AppState state,
@@ -97,7 +106,7 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Manage Order ${order.id}',
+                  'Edit Tracking • ${order.id}',
                   style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w900,
@@ -207,6 +216,433 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
     );
   }
 
+  void _openOrderDetailsSheet(BuildContext context, String orderId) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.78,
+        minChildSize: 0.45,
+        maxChildSize: 0.94,
+        builder: (ctx, sc) => Consumer<AppState>(
+          builder: (ctx, state, _) {
+            final idx = state.orders.indexWhere((x) => x.id == orderId);
+            if (idx < 0) {
+              return const Center(child: Text('Order no longer exists.'));
+            }
+            final o = state.orders[idx];
+            final tokens = ctx.storeTokens;
+            final statusColor = _statusColor(o.status);
+            final isReturnOrRefund =
+                o.status == OrderStatus.returnRequested ||
+                    o.status == OrderStatus.returned ||
+                    o.status == OrderStatus.refunded;
+            final activeStep =
+                isReturnOrRefund ? -1 : o.status.trackingStepIndex;
+            final nextStageLabel = switch (o.status) {
+              OrderStatus.placed => 'Mark as Packed',
+              OrderStatus.packed => 'Mark as Shipped',
+              OrderStatus.shipped => 'Mark Out for Delivery',
+              OrderStatus.outForDelivery => 'Mark as Delivered',
+              _ => null,
+            };
+
+            return ListView(
+              controller: sc,
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            o.id,
+                            style: const TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          Text(
+                            DateFormat('MMM d, yyyy • h:mm a')
+                                .format(o.createdAt),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: tokens.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    _OrderStatusBadge(label: o.status.label, color: statusColor),
+                  ],
+                ),
+                const SizedBox(height: 14),
+
+                // Customer & Shipping Card
+                ThemeSurfaceCard(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Customer & Shipping',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w900,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '${o.userName} • ${o.userEmail}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        o.shippingAddress.formatted,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: tokens.textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'ETA: ${o.estimatedDelivery} • ${o.paymentMethod}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: tokens.textMuted,
+                              ),
+                            ),
+                          ),
+                          InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () {
+                              Clipboard.setData(
+                                ClipboardData(text: o.trackingNumber),
+                              );
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Copied tracking: ${o.trackingNumber}',
+                                  ),
+                                ),
+                              );
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 3,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.copy_rounded,
+                                    size: 13,
+                                    color: tokens.buyActionColor,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    o.trackingNumber,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: tokens.buyActionColor,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+
+                if (o.returnRequest != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF59E0B).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: const Color(0xFFF59E0B).withValues(alpha: 0.3),
+                      ),
+                    ),
+                    child: Text(
+                      'Return Request: ${o.returnRequest!.type.label} (${o.returnRequest!.reason}) — ${o.returnRequest!.status}\n'
+                      'Refund to: ${o.returnRequest!.refundToWallet ? 'SnapMart Wallet (Instant)' : 'Original Payment Method'}',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFFB45309),
+                      ),
+                    ),
+                  ),
+                ],
+
+                const SizedBox(height: 14),
+                const Text(
+                  'Fulfillment Progress',
+                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
+                ),
+                const SizedBox(height: 8),
+                if (isReturnOrRefund)
+                  Text(
+                    'Fulfillment paused/closed — Status: ${o.status.label}',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: statusColor,
+                    ),
+                  )
+                else
+                  Row(
+                    children: List.generate(
+                      _trackingStages.length,
+                      (s) {
+                        final stage = _trackingStages[s];
+                        final done = s <= activeStep;
+                        final isCurrent = s == activeStep;
+                        return Expanded(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(6),
+                            onTap: () => _jumpToStage(
+                              context,
+                              state,
+                              o,
+                              stage.$1,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              child: Column(
+                                children: [
+                                  Container(
+                                    height: isCurrent ? 7 : 4.5,
+                                    margin: EdgeInsets.only(
+                                      right:
+                                          s < _trackingStages.length - 1 ? 4 : 0,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: done
+                                          ? statusColor
+                                          : tokens.surfaceSubtle,
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    stage.$2,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: done
+                                          ? FontWeight.w800
+                                          : FontWeight.w500,
+                                      color: done
+                                          ? tokens.textPrimary
+                                          : tokens.textMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (nextStageLabel != null)
+                      BuyPrimaryButton(
+                        label: nextStageLabel,
+                        icon: Icons.local_shipping_outlined,
+                        compact: true,
+                        onPressed: () async {
+                          final messenger = ScaffoldMessenger.of(context);
+                          await state.advanceOrderStatus(o.id);
+                          messenger.showSnackBar(
+                            SnackBar(
+                              content: Text('${o.id}: $nextStageLabel done!'),
+                            ),
+                          );
+                        },
+                      ),
+                    OutlinedButton.icon(
+                      onPressed: () => _openOrderEditor(context, state, o),
+                      icon: const Icon(Icons.edit_outlined, size: 16),
+                      label: const Text('Edit / Tracking'),
+                    ),
+                    if (o.status == OrderStatus.returnRequested)
+                      BuyPrimaryButton(
+                        label: 'Approve & Refund',
+                        icon: Icons.check_circle_outline,
+                        compact: true,
+                        onPressed: () => state.approveAndRefundReturn(o.id),
+                      ),
+                  ],
+                ),
+
+                const SizedBox(height: 16),
+                Text(
+                  'Order Items (${o.items.length})',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 14,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ThemeSurfaceCard(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    children: [
+                      ...o.items.map(
+                        (item) => Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 44,
+                                height: 44,
+                                child: ProductVisual(
+                                  product: item.product,
+                                  borderRadius: 8,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      item.product.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                    Text(
+                                      '${item.quantity} × ${state.formatPrice(item.product.price)} • ${item.selectedVariant}',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: tokens.textMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Text(
+                                state.formatPrice(item.lineTotal),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const Divider(height: 18),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Order Total',
+                            style: TextStyle(fontWeight: FontWeight.w900),
+                          ),
+                          Text(
+                            state.formatPrice(o.total),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 16,
+                              color: tokens.buyActionColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+
+                if (o.history.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  Text(
+                    'Timeline (${o.history.length})',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 14,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ...o.history.reversed.map((event) {
+                    final evColor = _statusColor(event.status);
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            margin: const EdgeInsets.only(top: 5, right: 10),
+                            decoration: BoxDecoration(
+                              color: evColor,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${event.status.label} • ${DateFormat('MMM d, h:mm a').format(event.timestamp)}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                Text(
+                                  event.note,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: tokens.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
@@ -243,11 +679,11 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Fulfillment & Tracking',
+                  'Orders & Tracking',
                   style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
                 ),
                 Text(
-                  'Tap any stage dot to update live shipping, search by tracking # & manage refunds',
+                  'Tap any order to view full items, address & timeline',
                   style: TextStyle(fontSize: 12, color: tokens.textMuted),
                 ),
                 const SizedBox(height: 10),
@@ -273,7 +709,7 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
             ),
           ),
           SizedBox(
-            height: 42,
+            height: 40,
             child: ListView(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               scrollDirection: Axis.horizontal,
@@ -303,39 +739,32 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
                     ),
                   )
                 : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 110),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
                     itemCount: orders.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 10),
                     itemBuilder: (_, i) {
                       final o = orders[i];
                       final statusColor = _statusColor(o.status);
-                      final isReturnOrRefund =
-                          o.status == OrderStatus.returnRequested ||
-                              o.status == OrderStatus.returned ||
-                              o.status == OrderStatus.refunded;
-                      final activeStep = isReturnOrRefund
-                          ? -1
-                          : o.status.trackingStepIndex;
-                      final expanded = _expandedOrderIds.contains(o.id);
-
                       final nextStageLabel = switch (o.status) {
-                        OrderStatus.placed => 'Mark as Packed',
-                        OrderStatus.packed => 'Mark as Shipped',
-                        OrderStatus.shipped => 'Mark as Out for Delivery',
-                        OrderStatus.outForDelivery => 'Mark as Delivered',
+                        OrderStatus.placed => 'Mark Packed',
+                        OrderStatus.packed => 'Mark Shipped',
+                        OrderStatus.shipped => 'Out for Delivery',
+                        OrderStatus.outForDelivery => 'Mark Delivered',
                         _ => null,
                       };
 
                       return ThemeSurfaceCard(
                         padding: const EdgeInsets.all(14),
+                        onTap: () => _openOrderDetailsSheet(context, o.id),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            // Row 1: Order ID + Status Badge
                             Row(
                               children: [
                                 Expanded(
                                   child: Text(
-                                    '${o.id} • ${o.userName}',
+                                    o.id,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
@@ -344,359 +773,113 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
                                     ),
                                   ),
                                 ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 9,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: statusColor.withValues(alpha: 0.14),
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: statusColor.withValues(alpha: 0.4),
-                                    ),
-                                  ),
-                                  child: Text(
-                                    o.status.label,
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 11,
-                                      color: statusColor,
-                                    ),
-                                  ),
+                                const SizedBox(width: 8),
+                                _OrderStatusBadge(
+                                  label: o.status.label,
+                                  color: statusColor,
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 6),
+                            const SizedBox(height: 4),
+                            // Row 2: Customer + Date
+                            Text(
+                              '${o.userName} • ${DateFormat('MMM d, h:mm a').format(o.createdAt)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: tokens.textMuted,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            // Row 3: Compact Item Summary + Total
                             Row(
                               children: [
                                 Expanded(
                                   child: Text(
-                                    '${o.items.length} item(s) • ${state.formatPrice(o.total)} • ${o.paymentMethod}',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: tokens.textPrimary,
+                                    _itemSummary(o),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
                                     ),
                                   ),
                                 ),
-                                InkWell(
-                                  borderRadius: BorderRadius.circular(8),
-                                  onTap: () {
-                                    Clipboard.setData(
-                                      ClipboardData(text: o.trackingNumber),
-                                    );
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          'Copied tracking: ${o.trackingNumber}',
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 2,
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          Icons.copy_rounded,
-                                          size: 13,
-                                          color: tokens.buyActionColor,
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          o.trackingNumber,
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            fontWeight: FontWeight.w800,
-                                            color: tokens.buyActionColor,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
+                                const SizedBox(width: 10),
+                                Text(
+                                  state.formatPrice(o.total),
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w900,
                                   ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'ETA: ${o.estimatedDelivery} • ${o.shippingAddress.formatted}',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: tokens.textMuted,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            ...o.items.map(
-                              (item) => Text(
-                                '• ${item.quantity} × ${item.product.name} (${item.selectedVariant})',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: tokens.textPrimary,
-                                ),
-                              ),
-                            ),
-                            if (o.returnRequest != null) ...[
-                              const SizedBox(height: 8),
-                              Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFF59E0B)
-                                      .withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  'Return Request: ${o.returnRequest!.type.label} (${o.returnRequest!.reason}) — ${o.returnRequest!.status}\n'
-                                  'Refund to: ${o.returnRequest!.refundToWallet ? 'SnapMart Wallet (Instant)' : 'Original Payment Method'}',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: Color(0xFFB45309),
-                                  ),
-                                ),
-                              ),
-                            ],
                             const SizedBox(height: 10),
-                            if (isReturnOrRefund)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: statusColor.withValues(alpha: 0.10),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      Icons.info_outline_rounded,
-                                      size: 15,
-                                      color: statusColor,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(
-                                        'Fulfillment paused/closed — Status: ${o.status.label}',
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: statusColor,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              )
-                            else
-                              Row(
-                                children: List.generate(
-                                  _trackingStages.length,
-                                  (s) {
-                                    final stage = _trackingStages[s];
-                                    final done = s <= activeStep;
-                                    final isCurrent = s == activeStep;
-                                    return Expanded(
-                                      child: InkWell(
-                                        borderRadius: BorderRadius.circular(6),
-                                        onTap: () => _jumpToStage(
-                                          context,
-                                          state,
-                                          o,
-                                          stage.$1,
-                                        ),
-                                        child: Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            vertical: 4,
-                                          ),
-                                          child: Column(
-                                            children: [
-                                              Container(
-                                                height: isCurrent ? 6 : 4,
-                                                margin: EdgeInsets.only(
-                                                  right: s <
-                                                          _trackingStages
-                                                                  .length -
-                                                              1
-                                                      ? 3
-                                                      : 0,
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  color: done
-                                                      ? statusColor
-                                                      : tokens.surfaceSubtle,
-                                                  borderRadius:
-                                                      BorderRadius.circular(3),
-                                                ),
-                                              ),
-                                              const SizedBox(height: 3),
-                                              Text(
-                                                stage.$2,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  fontSize: 9,
-                                                  fontWeight: done
-                                                      ? FontWeight.w800
-                                                      : FontWeight.w500,
-                                                  color: done
-                                                      ? tokens.textPrimary
-                                                      : tokens.textMuted,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
-                            if (o.history.isNotEmpty) ...[
-                              const SizedBox(height: 4),
-                              InkWell(
-                                borderRadius: BorderRadius.circular(8),
-                                onTap: () => setState(() {
-                                  if (expanded) {
-                                    _expandedOrderIds.remove(o.id);
-                                  } else {
-                                    _expandedOrderIds.add(o.id);
-                                  }
-                                }),
-                                child: Padding(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 4),
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        expanded
-                                            ? Icons.expand_less_rounded
-                                            : Icons.expand_more_rounded,
-                                        size: 18,
-                                        color: tokens.secondaryAccent,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Expanded(
-                                        child: Text(
-                                          expanded
-                                              ? 'Hide tracking timeline (${o.history.length} events)'
-                                              : 'Latest: ${o.history.last.note}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            color: tokens.secondaryAccent,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              if (expanded)
-                                Padding(
-                                  padding:
-                                      const EdgeInsets.fromLTRB(8, 4, 0, 6),
-                                  child: Column(
-                                    children: o.history.reversed.map((event) {
-                                      final evColor =
-                                          _statusColor(event.status);
-                                      return Padding(
-                                        padding:
-                                            const EdgeInsets.only(bottom: 6),
-                                        child: Row(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Container(
-                                              width: 8,
-                                              height: 8,
-                                              margin: const EdgeInsets.only(
-                                                top: 4,
-                                                right: 8,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: evColor,
-                                                shape: BoxShape.circle,
-                                              ),
-                                            ),
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(
-                                                    '${event.status.label} • ${DateFormat('MMM d, h:mm a').format(event.timestamp)}',
-                                                    style: TextStyle(
-                                                      fontSize: 11,
-                                                      fontWeight:
-                                                          FontWeight.w800,
-                                                      color: tokens.textPrimary,
-                                                    ),
-                                                  ),
-                                                  Text(
-                                                    event.note,
-                                                    style: TextStyle(
-                                                      fontSize: 11.5,
-                                                      color: tokens.textMuted,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      );
-                                    }).toList(),
-                                  ),
-                                ),
-                            ],
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
+                            // Row 4: Clean Action Strip
+                            Row(
                               children: [
-                                if (nextStageLabel != null)
-                                  BuyPrimaryButton(
-                                    label: nextStageLabel,
-                                    icon: Icons.local_shipping_outlined,
-                                    compact: true,
-                                    onPressed: () async {
-                                      final messenger =
-                                          ScaffoldMessenger.of(context);
-                                      await state.advanceOrderStatus(o.id);
-                                      messenger.showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            '${o.id}: $nextStageLabel complete!',
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                OutlinedButton.icon(
-                                  onPressed: () =>
-                                      _openOrderEditor(context, state, o),
-                                  icon:
-                                      const Icon(Icons.edit_outlined, size: 16),
-                                  label: const Text('Edit / Tracking'),
-                                ),
                                 if (o.status == OrderStatus.returnRequested)
-                                  BuyPrimaryButton(
-                                    label: 'Approve & Refund',
-                                    icon: Icons.check_circle_outline,
-                                    compact: true,
-                                    onPressed: () =>
-                                        state.approveAndRefundReturn(o.id),
+                                  Expanded(
+                                    child: BuyPrimaryButton(
+                                      label: 'Review Return',
+                                      compact: true,
+                                      onPressed: () =>
+                                          _openOrderDetailsSheet(context, o.id),
+                                    ),
+                                  )
+                                else if (nextStageLabel != null)
+                                  Expanded(
+                                    child: BuyPrimaryButton(
+                                      label: nextStageLabel,
+                                      compact: true,
+                                      onPressed: () async {
+                                        final messenger =
+                                            ScaffoldMessenger.of(context);
+                                        await state.advanceOrderStatus(o.id);
+                                        messenger.showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              '${o.id}: $nextStageLabel done!',
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  )
+                                else
+                                  Expanded(
+                                    child: Text(
+                                      o.trackingNumber,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: tokens.textMuted,
+                                      ),
+                                    ),
                                   ),
+                                const SizedBox(width: 8),
+                                OutlinedButton(
+                                  style: OutlinedButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 8,
+                                    ),
+                                  ),
+                                  onPressed: () =>
+                                      _openOrderDetailsSheet(context, o.id),
+                                  child: const Text(
+                                    'Details',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                ),
                               ],
                             ),
                           ],
@@ -706,6 +889,33 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
                   ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _OrderStatusBadge extends StatelessWidget {
+  const _OrderStatusBadge({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontWeight: FontWeight.w800,
+          fontSize: 10.5,
+          color: color,
+        ),
       ),
     );
   }

@@ -6,6 +6,7 @@ import '../../services/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common_widgets.dart';
 import '../../widgets/motion_kit.dart';
+import 'admin_directory_screens.dart';
 
 enum _OverviewRange { today, sevenDays, thirtyDays, allTime }
 
@@ -19,7 +20,7 @@ extension _OverviewRangeX on _OverviewRange {
       case _OverviewRange.thirtyDays:
         return '30 Days';
       case _OverviewRange.allTime:
-        return 'All Time';
+        return 'All';
     }
   }
 }
@@ -299,212 +300,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
-  Future<void> _openStockHealthSheet(BuildContext context) async {
-    final initialState = context.read<AppState>();
-    final hasAttention = initialState.products.any(
-      (p) => p.stock <= initialState.lowStockThreshold,
-    );
-    String stockFilter = hasAttention ? 'Attention' : 'All';
-
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.75,
-          minChildSize: 0.45,
-          maxChildSize: 0.92,
-          builder: (ctx, scrollController) => Consumer<AppState>(
-            builder: (ctx, state, _) {
-              final tokens = ctx.storeTokens;
-              final threshold = state.lowStockThreshold;
-              final outOfStock = state.products
-                  .where((p) => p.stock <= 0)
-                  .toList();
-              final lowOnly = state.products
-                  .where((p) => p.stock > 0 && p.stock <= threshold)
-                  .toList();
-              final healthy = state.products
-                  .where((p) => p.stock > threshold)
-                  .toList();
-
-              final visible = switch (stockFilter) {
-                'Out' => outOfStock,
-                'Low' => lowOnly,
-                'All' => state.products.toList()
-                  ..sort((a, b) => a.stock.compareTo(b.stock)),
-                _ => [...outOfStock, ...lowOnly]
-                  ..sort((a, b) => a.stock.compareTo(b.stock)),
-              };
-
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Catalog & Stock Health',
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${state.products.length} items • ${state.totalStock} total units in stock',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: tokens.textMuted,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _SheetMetricBox(
-                                label: 'Out of Stock',
-                                value: '${outOfStock.length}',
-                                accent: const Color(0xFFEF4444),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: _SheetMetricBox(
-                                label: 'Low (≤$threshold)',
-                                value: '${lowOnly.length}',
-                                accent: const Color(0xFFF59E0B),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: _SheetMetricBox(
-                                label: 'Healthy',
-                                value: '${healthy.length}',
-                                accent: const Color(0xFF10B981),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        SizedBox(
-                          height: 36,
-                          child: ListView(
-                            scrollDirection: Axis.horizontal,
-                            children: [
-                              ('Attention', 'Attention'),
-                              ('Out', 'Out (${outOfStock.length})'),
-                              ('Low', 'Low (${lowOnly.length})'),
-                              ('All', 'All (${state.products.length})'),
-                            ].map((entry) {
-                              return Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: ChoiceChip(
-                                  label: Text(entry.$2),
-                                  selected: stockFilter == entry.$1,
-                                  onSelected: (_) => setModalState(
-                                    () => stockFilter = entry.$1,
-                                  ),
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  Expanded(
-                    child: visible.isEmpty
-                        ? Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: Text(
-                                state.products.isEmpty
-                                    ? 'No products in your catalog yet.'
-                                    : 'No items match this stock filter.',
-                                style: TextStyle(color: tokens.textMuted),
-                              ),
-                            ),
-                          )
-                        : ListView.separated(
-                            controller: scrollController,
-                            padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                            itemCount: visible.length,
-                            separatorBuilder: (_, _) =>
-                                const Divider(height: 1),
-                            itemBuilder: (_, i) {
-                              final p = visible[i];
-                              final statusColor = p.stock <= 0
-                                  ? const Color(0xFFEF4444)
-                                  : p.stock <= threshold
-                                      ? const Color(0xFFF59E0B)
-                                      : const Color(0xFF10B981);
-                              return ListTile(
-                                contentPadding:
-                                    const EdgeInsets.symmetric(vertical: 4),
-                                leading: SizedBox(
-                                  width: 44,
-                                  height: 44,
-                                  child: ProductVisual(
-                                    product: p,
-                                    borderRadius: 8,
-                                  ),
-                                ),
-                                title: Text(
-                                  p.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 13.5,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  '${p.category} • ${p.stock} left',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: statusColor,
-                                  ),
-                                ),
-                                trailing: ActionChip(
-                                  avatar: const Icon(
-                                    Icons.add_rounded,
-                                    size: 16,
-                                  ),
-                                  label: const Text('+10'),
-                                  onPressed: () =>
-                                      state.quickAdjustStock(p.id, 10),
-                                ),
-                              );
-                            },
-                          ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-                    child: BuyPrimaryButton(
-                      label: 'Manage Full Catalog',
-                      icon: Icons.inventory_2_outlined,
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        widget.onGoToProducts();
-                      },
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
@@ -522,9 +317,16 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               o.status != OrderStatus.refunded,
         )
         .length;
-    final pendingReturns = filteredOrders
-        .where((o) => o.status == OrderStatus.returnRequested)
+    final allSellers = state.allUsers.where((u) => u.isSeller).toList();
+    final pendingSellers = allSellers
+        .where((s) => s.sellerStatus == SellerApprovalStatus.pending)
         .length;
+    final approvedSellers = allSellers
+        .where((s) => s.sellerStatus == SellerApprovalStatus.approved)
+        .length;
+    final allShoppers =
+        state.allUsers.where((u) => u.role == AppRole.user).toList();
+    final activeShoppers = allShoppers.where((u) => !u.isDisabled).length;
     final lowStock = state.products
         .where((p) => p.stock <= state.lowStockThreshold)
         .toList();
@@ -595,23 +397,48 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           ),
           const SizedBox(height: 8),
 
-          // Dynamic Date-Range Filter Chips
-          SizedBox(
-            height: 38,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: _OverviewRange.values
-                  .map(
-                    (r) => Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(r.label),
-                        selected: _range == r,
-                        onSelected: (_) => setState(() => _range = r),
+          // Compact Segmented Date-Range Filter (never clips on narrow screens)
+          Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: tokens.surfaceCard,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: tokens.borderColor, width: 1),
+            ),
+            child: Row(
+              children: _OverviewRange.values.map((r) {
+                final selected = _range == r;
+                return Expanded(
+                  child: GestureDetector(
+                    onTap: () => setState(() => _range = r),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      curve: Curves.easeOutCubic,
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? tokens.textPrimary
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        r.label,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight:
+                              selected ? FontWeight.w800 : FontWeight.w600,
+                          color: selected
+                              ? tokens.surfaceCard
+                              : tokens.textMuted,
+                        ),
                       ),
                     ),
-                  )
-                  .toList(),
+                  ),
+                );
+              }).toList(),
             ),
           ),
           const SizedBox(height: 12),
@@ -626,7 +453,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 physics: const NeverScrollableScrollPhysics(),
                 crossAxisSpacing: 12,
                 mainAxisSpacing: 12,
-                childAspectRatio: 1.45,
+                childAspectRatio: 1.48,
                 children: [
                   _KpiCard(
                     title: 'Gross Revenue',
@@ -650,44 +477,72 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     onTap: () => _openOrdersFiltered('Active'),
                   ),
                   _KpiCard(
-                    title: 'Catalog & Stock',
-                    value:
-                        '${state.products.length} items • ${state.totalStock} stock',
-                    icon: Icons.inventory_2_outlined,
+                    title: 'Sellers',
+                    value: pendingSellers > 0
+                        ? '$approvedSellers ($pendingSellers pending)'
+                        : '${allSellers.length} sellers',
+                    icon: Icons.storefront_outlined,
                     accent: tokens.secondaryAccent,
-                    onTap: () => _openStockHealthSheet(context),
+                    onTap: () => Navigator.of(context).push(
+                      MotionRoute.slideFade(
+                        const AdminSellersManagementScreen(),
+                      ),
+                    ),
                   ),
                   _KpiCard(
-                    title: 'Return Queue',
-                    value: '$pendingReturns pending',
-                    icon: Icons.assignment_return_outlined,
-                    accent: const Color(0xFFF59E0B),
-                    onTap: () => _openOrdersFiltered('Returns'),
+                    title: 'Shoppers',
+                    value: allShoppers.isEmpty
+                        ? '0 shoppers'
+                        : '${allShoppers.length} ($activeShoppers active)',
+                    icon: Icons.groups_outlined,
+                    accent: const Color(0xFF6366F1),
+                    onTap: () => Navigator.of(context).push(
+                      MotionRoute.slideFade(
+                        const AdminShoppersDirectoryScreen(),
+                      ),
+                    ),
                   ),
                 ],
               );
             },
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
 
-          // Quick Actions
+          // Balanced Quick Actions
           Row(
             children: [
-              const SnapMartLogo(size: 42),
-              const SizedBox(width: 12),
               Expanded(
                 child: BuyPrimaryButton(
-                  label: 'Add / Manage Items',
-                  icon: Icons.add_box_outlined,
-                  onPressed: widget.onGoToProducts,
+                  label: 'Manage Sellers',
+                  icon: Icons.storefront_outlined,
+                  compact: true,
+                  onPressed: () => Navigator.of(context).push(
+                    MotionRoute.slideFade(
+                      const AdminSellersManagementScreen(),
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(tokens.buttonRadius),
+                    ),
+                  ),
                   onPressed: widget.onGoToOrders,
-                  icon: const Icon(Icons.track_changes_rounded),
-                  label: const Text('Track & Dispatch'),
+                  icon: const Icon(Icons.local_shipping_outlined, size: 18),
+                  label: const Text(
+                    'Manage Orders',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
                 ),
               ),
             ],
