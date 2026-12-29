@@ -1114,10 +1114,23 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                               style.subtitle,
                               style: const TextStyle(fontSize: 11.5),
                             ),
-                            secondary: CircleAvatar(
-                              radius: 13,
-                              backgroundColor: style.previewPrimary,
-                            ),
+                            secondary: style.previewGradient != null
+                                ? Container(
+                                    width: 26,
+                                    height: 26,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      gradient: style.previewGradient,
+                                      border: Border.all(
+                                        color: context.storeTokens.borderColor,
+                                        width: 1,
+                                      ),
+                                    ),
+                                  )
+                                : CircleAvatar(
+                                    radius: 13,
+                                    backgroundColor: style.previewPrimary,
+                                  ),
                           ),
                         )
                         .toList(),

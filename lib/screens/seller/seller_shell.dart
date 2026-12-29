@@ -742,7 +742,19 @@ class _SellerOrdersTab extends StatelessWidget {
     AppState state,
     SellerOrderModel order,
   ) async {
-    OrderStatus selected = order.status;
+    const stages = [
+      OrderStatus.placed,
+      OrderStatus.packed,
+      OrderStatus.shipped,
+      OrderStatus.outForDelivery,
+      OrderStatus.delivered,
+    ];
+    final currentIdx = stages.indexOf(order.status);
+    final allowedStages = currentIdx >= 0
+        ? stages.sublist(currentIdx)
+        : stages;
+    OrderStatus selected =
+        allowedStages.contains(order.status) ? order.status : allowedStages.first;
     final trackCtrl = TextEditingController(text: order.trackingNumber);
     final etaCtrl = TextEditingController(text: order.estimatedDelivery);
     final noteCtrl = TextEditingController();
@@ -774,13 +786,7 @@ class _SellerOrdersTab extends StatelessWidget {
               DropdownButtonFormField<OrderStatus>(
                 initialValue: selected,
                 decoration: const InputDecoration(labelText: 'Stage'),
-                items: const [
-                  OrderStatus.placed,
-                  OrderStatus.packed,
-                  OrderStatus.shipped,
-                  OrderStatus.outForDelivery,
-                  OrderStatus.delivered,
-                ]
+                items: allowedStages
                     .map(
                       (s) => DropdownMenuItem(value: s, child: Text(s.label)),
                     )
@@ -809,7 +815,8 @@ class _SellerOrdersTab extends StatelessWidget {
               BuyPrimaryButton(
                 label: 'Save Tracking Update',
                 onPressed: () async {
-                  await state.updateSellerOrderStatus(
+                  final messenger = ScaffoldMessenger.of(context);
+                  final err = await state.updateSellerOrderStatus(
                     order.id,
                     status: selected,
                     trackingNumber: trackCtrl.text,
@@ -818,6 +825,13 @@ class _SellerOrdersTab extends StatelessWidget {
                   );
                   if (!ctx.mounted) return;
                   Navigator.pop(ctx);
+                  messenger.showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        err ?? 'Order updated to ${selected.label}.',
+                      ),
+                    ),
+                  );
                 },
               ),
             ],

@@ -1021,47 +1021,6 @@ class _SupportDeskTab extends StatelessWidget {
 class _UsersAccessTab extends StatelessWidget {
   const _UsersAccessTab();
 
-  Future<void> _editInviteCode(BuildContext context, AppState state) async {
-    final ctrl = TextEditingController(text: state.adminInviteCode);
-    final key = GlobalKey<FormState>();
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Update Admin Invite Code'),
-        content: Form(
-          key: key,
-          child: TextFormField(
-            controller: ctrl,
-            decoration: const InputDecoration(
-              labelText: 'New Admin Invite Code',
-              helperText: 'Required when registering a new Admin account',
-            ),
-            validator: Validators.adminInviteCode,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              if (!(key.currentState?.validate() ?? false)) return;
-              final messenger = ScaffoldMessenger.of(context);
-              await state.updateAdminInviteCode(ctrl.text);
-              if (!ctx.mounted) return;
-              Navigator.pop(ctx);
-              messenger.showSnackBar(
-                const SnackBar(content: Text('Admin invite code updated!')),
-              );
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
@@ -1070,38 +1029,6 @@ class _UsersAccessTab extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
       children: [
-        ThemeSurfaceCard(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            children: [
-              const Icon(Icons.key_rounded),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Admin Registration Invite Code',
-                      style: TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                    Text(
-                      state.adminInviteCode,
-                      style: TextStyle(
-                        color: tokens.secondaryAccent,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              OutlinedButton(
-                onPressed: () => _editInviteCode(context, state),
-                child: const Text('Rotate'),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
         Text(
           'Registered Accounts (${state.allUsers.length})',
           style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15.5),
@@ -1121,6 +1048,9 @@ class _UsersAccessTab extends StatelessWidget {
                 state.orders.where((o) => o.userId == u.uid).toList();
             final spent = userOrders.fold<double>(0, (s, o) => s + o.total);
             final isSelf = state.currentUser?.uid == u.uid;
+            final displayShop = u.isSeller && u.shopName.trim().isNotEmpty
+                ? u.shopName.trim()
+                : '';
 
             return Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -1148,6 +1078,15 @@ class _UsersAccessTab extends StatelessWidget {
                                   fontWeight: FontWeight.w800,
                                 ),
                               ),
+                              if (displayShop.isNotEmpty)
+                                Text(
+                                  'Shop: $displayShop • ${u.sellerStatus.name.toUpperCase()}',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: tokens.secondaryAccent,
+                                  ),
+                                ),
                               Text(
                                 u.email,
                                 style: TextStyle(
@@ -1165,6 +1104,10 @@ class _UsersAccessTab extends StatelessWidget {
                             DropdownMenuItem(
                               value: AppRole.user,
                               child: Text('Shopper'),
+                            ),
+                            DropdownMenuItem(
+                              value: AppRole.seller,
+                              child: Text('Seller'),
                             ),
                             DropdownMenuItem(
                               value: AppRole.admin,

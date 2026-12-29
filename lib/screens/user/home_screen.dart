@@ -442,74 +442,131 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
 
-        // Dynamic Flash Deal + Promo Code Glass Banner (from Admin Promos)
+        // Dynamic Flash Deal + Promo Code Banner (uses buyGradient on gradient themes)
         if (flashPromo != null)
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-              child: GlassContainer(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                child: Row(
-                  children: [
-                    PulsingBeacon(
-                      size: 44,
-                      color: tokens.ratingBadgeColor,
-                      child: Container(
-                        padding: const EdgeInsets.all(9),
-                        decoration: BoxDecoration(
-                          color: tokens.ratingBadgeColor.withValues(alpha: 0.18),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Icon(
-                          Icons.local_fire_department_rounded,
-                          color: tokens.ratingBadgeColor,
+              child: Builder(
+                builder: (_) {
+                  final grad = tokens.buyGradient;
+                  final onGrad = grad != null;
+                  final content = Row(
+                    children: [
+                      PulsingBeacon(
+                        size: 44,
+                        color: onGrad
+                            ? tokens.buyActionForeground
+                            : tokens.ratingBadgeColor,
+                        child: Container(
+                          padding: const EdgeInsets.all(9),
+                          decoration: BoxDecoration(
+                            color: onGrad
+                                ? tokens.buyActionForeground
+                                    .withValues(alpha: 0.16)
+                                : tokens.ratingBadgeColor
+                                    .withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(
+                            Icons.local_fire_department_rounded,
+                            color: onGrad
+                                ? tokens.buyActionForeground
+                                : tokens.ratingBadgeColor,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _PromoCountdownText(
-                            title: flashPromo.title,
-                            expiresAt: flashPromo.expiresAt,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
-                              color: tokens.textPrimary,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _PromoCountdownText(
+                              title: flashPromo.title,
+                              expiresAt: flashPromo.expiresAt,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: onGrad
+                                    ? tokens.buyActionForeground
+                                    : tokens.textPrimary,
+                              ),
                             ),
+                            Text(
+                              'Tap to copy ${flashPromo.code} for '
+                              '${flashPromo.discountType == PromoDiscountType.percent ? '${flashPromo.value.toStringAsFixed(0)}% off' : '${state.formatPrice(flashPromo.value)} off'}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: onGrad
+                                    ? tokens.buyActionForeground
+                                        .withValues(alpha: 0.85)
+                                    : tokens.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      ActionChip(
+                        backgroundColor: onGrad
+                            ? tokens.buyActionForeground.withValues(alpha: 0.18)
+                            : null,
+                        side: onGrad
+                            ? BorderSide(
+                                color: tokens.buyActionForeground
+                                    .withValues(alpha: 0.45),
+                              )
+                            : null,
+                        label: Text(
+                          flashPromo.code,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 11,
+                            color: onGrad ? tokens.buyActionForeground : null,
                           ),
-                          Text(
-                            'Tap to copy ${flashPromo.code} for '
-                            '${flashPromo.discountType == PromoDiscountType.percent ? '${flashPromo.value.toStringAsFixed(0)}% off' : '${state.formatPrice(flashPromo.value)} off'}',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: tokens.textMuted,
+                        ),
+                        onPressed: () {
+                          Clipboard.setData(
+                            ClipboardData(text: flashPromo.code),
+                          );
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Promo code ${flashPromo.code} copied!',
+                              ),
                             ),
+                          );
+                        },
+                      ),
+                    ],
+                  );
+                  if (grad != null) {
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        gradient: grad,
+                        borderRadius: BorderRadius.circular(tokens.cardRadius),
+                        boxShadow: [
+                          BoxShadow(
+                            color: grad.colors.last.withValues(alpha: 0.25),
+                            blurRadius: 14,
+                            offset: const Offset(0, 6),
                           ),
                         ],
                       ),
+                      child: content,
+                    );
+                  }
+                  return GlassContainer(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
                     ),
-                    ActionChip(
-                      label: Text(
-                        flashPromo.code,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 11,
-                        ),
-                      ),
-                      onPressed: () {
-                        Clipboard.setData(ClipboardData(text: flashPromo.code));
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('Promo code ${flashPromo.code} copied!'),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
-                ),
+                    child: content,
+                  );
+                },
               ),
             ),
           ),

@@ -50,6 +50,7 @@ class AppState extends ChangeNotifier {
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _ticketsSub;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _chatsSub;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _usersSub;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _selfUserSub;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _sellerOrdersSub;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _payoutsSub;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _storeConfigSub;
@@ -874,6 +875,27 @@ function doPost(e) {
       onError: (_) {},
     );
 
+    _selfUserSub?.cancel();
+    final selfUid = _currentUser!.uid;
+    _selfUserSub = FirebaseFirestore.instance
+        .collection('users')
+        .doc(selfUid)
+        .snapshots()
+        .listen(
+          (doc) {
+            final data = doc.data();
+            if (data == null || _currentUser?.uid != selfUid) return;
+            final updated = AppUser.fromMap({...data, 'uid': doc.id});
+            if (updated.isDisabled) {
+              unawaited(signOut());
+              return;
+            }
+            _currentUser = updated;
+            notifyListeners();
+          },
+          onError: (_) {},
+        );
+
     _usersSub?.cancel();
     if (_currentUser!.isAdmin) {
       _usersSub = FirebaseFirestore.instance
@@ -1560,12 +1582,14 @@ function doPost(e) {
     await _ticketsSub?.cancel();
     await _chatsSub?.cancel();
     await _usersSub?.cancel();
+    await _selfUserSub?.cancel();
     await _sellerOrdersSub?.cancel();
     await _payoutsSub?.cancel();
     _ordersSub = null;
     _ticketsSub = null;
     _chatsSub = null;
     _usersSub = null;
+    _selfUserSub = null;
     _sellerOrdersSub = null;
     _payoutsSub = null;
     try {
@@ -2767,6 +2791,15 @@ function doPost(e) {
   }
 
   Future<void> deleteProduct(String productId) async {
+    final user = _currentUser;
+    final targetIdx = _products.indexWhere((p) => p.id == productId);
+    if (targetIdx >= 0 &&
+        user != null &&
+        user.isSeller &&
+        !user.isAdmin &&
+        _products[targetIdx].sellerId != user.uid) {
+      return;
+    }
     _products.removeWhere((p) => p.id == productId);
     _productsById.remove(productId);
     _cart.removeWhere((c) => c.product.id == productId);
@@ -2788,6 +2821,10 @@ function doPost(e) {
     final idx = _products.indexWhere((p) => p.id == productId);
     if (idx < 0) return;
     final p = _products[idx];
+    final user = _currentUser;
+    if (user != null && user.isSeller && !user.isAdmin && p.sellerId != user.uid) {
+      return;
+    }
     final prevStock = p.stock;
     final nextStock = (p.stock + delta).clamp(0, 99999);
     final updated = p.copyWith(stock: nextStock);
@@ -3082,14 +3119,33 @@ function doPost(e) {
 
   Future<void> setUserRole(String uid, AppRole role) async {
     final idx = _allUsers.indexWhere((u) => u.uid == uid);
+    final promotingToSeller = role == AppRole.seller;
+    final updates = <String, dynamic>{'role': role.name};
     if (idx >= 0) {
-      _allUsers[idx] = _allUsers[idx].copyWith(role: role);
+      final existing = _allUsers[idx];
+      final nextShop = promotingToSeller && existing.shopName.trim().isEmpty
+          ? existing.name
+          : existing.shopName;
+      final nextStatus = promotingToSeller
+          ? SellerApprovalStatus.approved
+          : existing.sellerStatus;
+      _allUsers[idx] = existing.copyWith(
+        role: role,
+        sellerStatus: nextStatus,
+        shopName: nextShop,
+      );
+      if (promotingToSeller) {
+        updates['sellerStatus'] = SellerApprovalStatus.approved.name;
+        updates['shopName'] = nextShop;
+      }
+    } else if (promotingToSeller) {
+      updates['sellerStatus'] = SellerApprovalStatus.approved.name;
     }
     if (_firebaseReady) {
       await FirebaseFirestore.instance
           .collection('users')
           .doc(uid)
-          .set({'role': role.name}, SetOptions(merge: true))
+          .set(updates, SetOptions(merge: true))
           .catchError((_) {});
     }
     notifyListeners();
@@ -3833,7 +3889,7 @@ function doPost(e) {
   /// Always enforces `approvalStatus: pending` so sellers cannot self-approve.
   Future<String?> submitSellerProduct(Product product) async {
     final user = _currentUser;
-    if (user == null || !user.isSeller) {
+    if (user == null || !user.isApprovedSeller) {
       return 'Only approved sellers can submit products.';
     }
     final submitted = product.copyWith(
@@ -3931,18 +3987,30 @@ function doPost(e) {
             sellerTotalEarned: u.sellerTotalEarned + net,
           ),
         );
-      } else if (_firebaseReady) {
-        unawaited(
-          FirebaseFirestore.instance
-              .collection('users')
-              .doc(current.sellerId)
-              .set({
-                'sellerPendingBalance': FieldValue.increment(-net),
-                'sellerBalance': FieldValue.increment(net),
-                'sellerTotalEarned': FieldValue.increment(net),
-              }, SetOptions(merge: true))
-              .catchError((_) {}),
-        );
+      } else {
+        final sIdx = _allUsers.indexWhere((u) => u.uid == current.sellerId);
+        if (sIdx >= 0) {
+          final su = _allUsers[sIdx];
+          _allUsers[sIdx] = su.copyWith(
+            sellerPendingBalance:
+                (su.sellerPendingBalance - net).clamp(0.0, 9999999.0),
+            sellerBalance: su.sellerBalance + net,
+            sellerTotalEarned: su.sellerTotalEarned + net,
+          );
+        }
+        if (_firebaseReady) {
+          unawaited(
+            FirebaseFirestore.instance
+                .collection('users')
+                .doc(current.sellerId)
+                .set({
+                  'sellerPendingBalance': FieldValue.increment(-net),
+                  'sellerBalance': FieldValue.increment(net),
+                  'sellerTotalEarned': FieldValue.increment(net),
+                }, SetOptions(merge: true))
+                .catchError((_) {}),
+          );
+        }
       }
     }
 
@@ -3984,8 +4052,8 @@ function doPost(e) {
     required String upiOrBank,
   }) async {
     final user = _currentUser;
-    if (user == null || !user.isSeller) {
-      return 'Only sellers can request payouts.';
+    if (user == null || !user.isApprovedSeller) {
+      return 'Only approved sellers can request payouts.';
     }
     if (amount <= 0) return 'Enter a valid payout amount.';
     if (amount > user.sellerBalance) {
@@ -4426,6 +4494,7 @@ function doPost(e) {
     _ticketsSub?.cancel();
     _chatsSub?.cancel();
     _usersSub?.cancel();
+    _selfUserSub?.cancel();
     _sellerOrdersSub?.cancel();
     _payoutsSub?.cancel();
     _storeConfigSub?.cancel();

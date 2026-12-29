@@ -787,16 +787,23 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                                 horizontal: 10,
                                 vertical: 5,
                               ),
-                              decoration: BoxDecoration(
-                                color: tokens.ratingBadgeColor,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                                child: Text(
+                              decoration: tokens.buyGradient != null
+                                  ? BoxDecoration(
+                                      gradient: tokens.buyGradient,
+                                      borderRadius: BorderRadius.circular(12),
+                                    )
+                                  : BoxDecoration(
+                                      color: tokens.ratingBadgeColor,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                              child: Text(
                                 'SAVE ${product.discountPercent}%',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontWeight: FontWeight.w900,
                                   fontSize: 11.5,
-                                  color: Colors.black,
+                                  color: tokens.buyGradient != null
+                                      ? tokens.buyActionForeground
+                                      : Colors.black,
                                 ),
                               ),
                             ),

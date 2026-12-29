@@ -6,6 +6,9 @@ enum StoreThemeStyle {
   midnightNeon,
   neoBrutalistPop,
   freshOrganicBotanical,
+  sunsetBerry,
+  peachBlushGradient,
+  editorialMistGraffiti,
 }
 
 enum GlassLevel {
@@ -80,6 +83,12 @@ extension StoreThemeStyleX on StoreThemeStyle {
         return 'Neo-Brutalist Pop';
       case StoreThemeStyle.freshOrganicBotanical:
         return 'Fresh Organic & Botanical';
+      case StoreThemeStyle.sunsetBerry:
+        return 'Sunset Berry Gradient';
+      case StoreThemeStyle.peachBlushGradient:
+        return 'Peach Blush Gradient';
+      case StoreThemeStyle.editorialMistGraffiti:
+        return 'Editorial Mist';
     }
   }
 
@@ -93,6 +102,12 @@ extension StoreThemeStyleX on StoreThemeStyle {
         return 'Indie & Youth • Bold & Tactile';
       case StoreThemeStyle.freshOrganicBotanical:
         return 'Groceries & Wellness • Calm & Natural';
+      case StoreThemeStyle.sunsetBerry:
+        return 'Unified Brand • Calm Stage, Bold Gradient';
+      case StoreThemeStyle.peachBlushGradient:
+        return 'Soft Peach & Plum • Solid Cards, Bold Buy';
+      case StoreThemeStyle.editorialMistGraffiti:
+        return 'Minimalist Gradient • Subtle Street Graffiti';
     }
   }
 
@@ -108,6 +123,39 @@ extension StoreThemeStyleX on StoreThemeStyle {
         return const Color(0xFF2563EB);
       case StoreThemeStyle.freshOrganicBotanical:
         return const Color(0xFF14532D);
+      case StoreThemeStyle.sunsetBerry:
+        return const Color(0xFFBE185D);
+      case StoreThemeStyle.peachBlushGradient:
+        return const Color(0xFFBE185D);
+      case StoreThemeStyle.editorialMistGraffiti:
+        return const Color(0xFF0F766E);
+    }
+  }
+
+  LinearGradient? get previewGradient {
+    switch (this) {
+      case StoreThemeStyle.sunsetBerry:
+        return const LinearGradient(
+          colors: [Color(0xFFC2410C), Color(0xFFBE185D)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        );
+      case StoreThemeStyle.peachBlushGradient:
+        return const LinearGradient(
+          colors: [Color(0xFFFFD8BE), Color(0xFFFCE4EF), Color(0xFFBE185D)],
+          stops: [0.0, 0.55, 1.0],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+        );
+      case StoreThemeStyle.editorialMistGraffiti:
+        return const LinearGradient(
+          colors: [Color(0xFF111827), Color(0xFF0F766E), Color(0xFF5EEAD4)],
+          stops: [0.0, 0.6, 1.0],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        );
+      default:
+        return null;
     }
   }
 
@@ -121,6 +169,12 @@ extension StoreThemeStyleX on StoreThemeStyle {
         return const Color(0xFFFFFDF7);
       case StoreThemeStyle.freshOrganicBotanical:
         return const Color(0xFFF2F8F5);
+      case StoreThemeStyle.sunsetBerry:
+        return const Color(0xFFFBF8F6);
+      case StoreThemeStyle.peachBlushGradient:
+        return const Color(0xFFFFF1E6);
+      case StoreThemeStyle.editorialMistGraffiti:
+        return const Color(0xFFF7F8F5);
     }
   }
 }
@@ -147,6 +201,11 @@ class StoreThemeTokens extends ThemeExtension<StoreThemeTokens> {
     required this.glassBorderColor,
     required this.glassHighlight,
     required this.productImageStage,
+    this.buyGradient,
+    this.backgroundGradient,
+    this.authBackgroundGradient,
+    this.preferSolidCards = false,
+    this.hasGraffitiBackdrop = false,
     this.glassLevel = GlassLevel.liquid,
   });
 
@@ -169,6 +228,16 @@ class StoreThemeTokens extends ThemeExtension<StoreThemeTokens> {
   final Color glassBorderColor;
   final Color glassHighlight;
   final Color productImageStage;
+  /// Optional gradient used ONLY on buy buttons, offer banners & discount badges.
+  final LinearGradient? buyGradient;
+  /// Optional soft top-to-bottom page background gradient for product listings & app shells.
+  final LinearGradient? backgroundGradient;
+  /// Optional slightly richer top-to-bottom gradient for splash, login & onboarding screens.
+  final LinearGradient? authBackgroundGradient;
+  /// Keeps content & product cards solid so products and prices remain crisp over gradients/graffiti.
+  final bool preferSolidCards;
+  /// Enables a lightweight, ultra-subtle minimalist street-graffiti backdrop layer.
+  final bool hasGraffitiBackdrop;
   final GlassLevel glassLevel;
 
   bool get isBrutalist => style == StoreThemeStyle.neoBrutalistPop;
@@ -197,6 +266,11 @@ class StoreThemeTokens extends ThemeExtension<StoreThemeTokens> {
     Color? glassBorderColor,
     Color? glassHighlight,
     Color? productImageStage,
+    LinearGradient? buyGradient,
+    LinearGradient? backgroundGradient,
+    LinearGradient? authBackgroundGradient,
+    bool? preferSolidCards,
+    bool? hasGraffitiBackdrop,
     GlassLevel? glassLevel,
   }) {
     return StoreThemeTokens(
@@ -219,6 +293,12 @@ class StoreThemeTokens extends ThemeExtension<StoreThemeTokens> {
       glassBorderColor: glassBorderColor ?? this.glassBorderColor,
       glassHighlight: glassHighlight ?? this.glassHighlight,
       productImageStage: productImageStage ?? this.productImageStage,
+      buyGradient: buyGradient ?? this.buyGradient,
+      backgroundGradient: backgroundGradient ?? this.backgroundGradient,
+      authBackgroundGradient:
+          authBackgroundGradient ?? this.authBackgroundGradient,
+      preferSolidCards: preferSolidCards ?? this.preferSolidCards,
+      hasGraffitiBackdrop: hasGraffitiBackdrop ?? this.hasGraffitiBackdrop,
       glassLevel: glassLevel ?? this.glassLevel,
     );
   }
@@ -266,6 +346,17 @@ class StoreThemeTokens extends ThemeExtension<StoreThemeTokens> {
         other.productImageStage,
         t,
       )!,
+      buyGradient: LinearGradient.lerp(buyGradient, other.buyGradient, t),
+      backgroundGradient:
+          LinearGradient.lerp(backgroundGradient, other.backgroundGradient, t),
+      authBackgroundGradient: LinearGradient.lerp(
+        authBackgroundGradient,
+        other.authBackgroundGradient,
+        t,
+      ),
+      preferSolidCards: t < 0.5 ? preferSolidCards : other.preferSolidCards,
+      hasGraffitiBackdrop:
+          t < 0.5 ? hasGraffitiBackdrop : other.hasGraffitiBackdrop,
       glassLevel: t < 0.5 ? glassLevel : other.glassLevel,
     );
   }
@@ -475,6 +566,240 @@ class AppTheme {
           productImageStage: neutralStage,
           glassLevel: glassLevel,
         );
+
+      case StoreThemeStyle.sunsetBerry:
+        const lightBuy = LinearGradient(
+          colors: [Color(0xFFC2410C), Color(0xFFBE185D)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        );
+        const darkBuy = LinearGradient(
+          colors: [Color(0xFFFB923C), Color(0xFFF472B6)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        );
+        if (isDark) {
+          return StoreThemeTokens(
+            style: StoreThemeStyle.sunsetBerry,
+            background: const Color(0xFF140F12),
+            surfaceCard: const Color(0xFF211A1E),
+            surfaceSubtle: const Color(0xFF2D2329),
+            buyActionColor: const Color(0xFFF9A8D4),
+            buyActionForeground: const Color(0xFF1A0B10),
+            secondaryAccent: const Color(0xFFFB923C),
+            textPrimary: const Color(0xFFF8F1F3),
+            textMuted: const Color(0xFFB3A3AA),
+            ratingBadgeColor: const Color(0xFFF59E0B),
+            borderColor: const Color(0xFF3D3037),
+            borderWidth: 1,
+            hardShadowOffset: Offset.zero,
+            cardRadius: 20,
+            buttonRadius: 15,
+            glassColor: const Color(0x7A241C21),
+            glassBorderColor: const Color(0x45F9A8D4),
+            glassHighlight: const Color(0x2BF472B6),
+            productImageStage: neutralStage,
+            buyGradient: darkBuy,
+            glassLevel: glassLevel,
+          );
+        }
+        return StoreThemeTokens(
+          style: StoreThemeStyle.sunsetBerry,
+          background: const Color(0xFFFBF8F6),
+          surfaceCard: const Color(0xFFFFFFFF),
+          surfaceSubtle: const Color(0xFFF4EDEA),
+          buyActionColor: const Color(0xFFBE185D),
+          buyActionForeground: const Color(0xFFFFFFFF),
+          secondaryAccent: const Color(0xFFC2410C),
+          textPrimary: const Color(0xFF1C1418),
+          textMuted: const Color(0xFF6B5D63),
+          ratingBadgeColor: const Color(0xFFF59E0B),
+          borderColor: const Color(0xFFEADFDB),
+          borderWidth: 1,
+          hardShadowOffset: Offset.zero,
+          cardRadius: 20,
+          buttonRadius: 15,
+          glassColor: const Color(0xA3FFFFFF),
+          glassBorderColor: const Color(0xE8FFFFFF),
+          glassHighlight: const Color(0x38F472B6),
+          productImageStage: neutralStage,
+          buyGradient: lightBuy,
+          glassLevel: glassLevel,
+        );
+
+      case StoreThemeStyle.peachBlushGradient:
+        const lightBuy = LinearGradient(
+          colors: [Color(0xFFC2410C), Color(0xFFBE185D)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        );
+        const darkBuy = LinearGradient(
+          colors: [Color(0xFFFB923C), Color(0xFFF472B6)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        );
+        const lightBg = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFFFF1E6), Color(0xFFFDF0F5)],
+        );
+        const darkBg = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF1F1311), Color(0xFF160E19)],
+        );
+        const lightAuthBg = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFFFE4D1), Color(0xFFFCE4EF)],
+        );
+        const darkAuthBg = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF2A1612), Color(0xFF1F1026)],
+        );
+        if (isDark) {
+          return StoreThemeTokens(
+            style: StoreThemeStyle.peachBlushGradient,
+            background: const Color(0xFF1F1311),
+            surfaceCard: const Color(0xFF211A1E),
+            surfaceSubtle: const Color(0xFF2D2329),
+            buyActionColor: const Color(0xFFF9A8D4),
+            buyActionForeground: const Color(0xFF1A0B10),
+            secondaryAccent: const Color(0xFFFB923C),
+            textPrimary: const Color(0xFFF8F1F3),
+            textMuted: const Color(0xFFB3A3AA),
+            ratingBadgeColor: const Color(0xFFF59E0B),
+            borderColor: const Color(0xFF3D3037),
+            borderWidth: 1,
+            hardShadowOffset: Offset.zero,
+            cardRadius: 20,
+            buttonRadius: 15,
+            glassColor: const Color(0x88211A1E),
+            glassBorderColor: const Color(0x45F9A8D4),
+            glassHighlight: const Color(0x26F472B6),
+            productImageStage: neutralStage,
+            buyGradient: darkBuy,
+            backgroundGradient: darkBg,
+            authBackgroundGradient: darkAuthBg,
+            preferSolidCards: true,
+            glassLevel: glassLevel,
+          );
+        }
+        return StoreThemeTokens(
+          style: StoreThemeStyle.peachBlushGradient,
+          background: const Color(0xFFFFF1E6),
+          surfaceCard: const Color(0xFFFFFFFF),
+          surfaceSubtle: const Color(0xFFF7ECE6),
+          buyActionColor: const Color(0xFFBE185D),
+          buyActionForeground: const Color(0xFFFFFFFF),
+          secondaryAccent: const Color(0xFFC2410C),
+          textPrimary: const Color(0xFF1C1418),
+          textMuted: const Color(0xFF6B5D63),
+          ratingBadgeColor: const Color(0xFFF59E0B),
+          borderColor: const Color(0xFFEADFDB),
+          borderWidth: 1,
+          hardShadowOffset: Offset.zero,
+          cardRadius: 20,
+          buttonRadius: 15,
+          glassColor: const Color(0xC2FFFFFF),
+          glassBorderColor: const Color(0xF0FFFFFF),
+          glassHighlight: const Color(0x2EFCE4EF),
+          productImageStage: neutralStage,
+          buyGradient: lightBuy,
+          backgroundGradient: lightBg,
+          authBackgroundGradient: lightAuthBg,
+          preferSolidCards: true,
+          glassLevel: glassLevel,
+        );
+
+      case StoreThemeStyle.editorialMistGraffiti:
+        const lightBuy = LinearGradient(
+          colors: [Color(0xFF111827), Color(0xFF0F766E)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        );
+        const darkBuy = LinearGradient(
+          colors: [Color(0xFF5EEAD4), Color(0xFFA7F3D0)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        );
+        const lightBg = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFF7F8F5), Color(0xFFEAF0EE)],
+        );
+        const darkBg = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF0D1116), Color(0xFF131B20)],
+        );
+        const lightAuthBg = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFEEF1EB), Color(0xFFDCE7E4)],
+        );
+        const darkAuthBg = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF0A0D12), Color(0xFF102026)],
+        );
+        if (isDark) {
+          return StoreThemeTokens(
+            style: StoreThemeStyle.editorialMistGraffiti,
+            background: const Color(0xFF0D1116),
+            surfaceCard: const Color(0xFF171D24),
+            surfaceSubtle: const Color(0xFF1F2731),
+            buyActionColor: const Color(0xFF5EEAD4),
+            buyActionForeground: const Color(0xFF091316),
+            secondaryAccent: const Color(0xFF2DD4BF),
+            textPrimary: const Color(0xFFF3F4F6),
+            textMuted: const Color(0xFF9CA3AF),
+            ratingBadgeColor: const Color(0xFFF59E0B),
+            borderColor: const Color(0xFF27323E),
+            borderWidth: 1,
+            hardShadowOffset: Offset.zero,
+            cardRadius: 20,
+            buttonRadius: 15,
+            glassColor: const Color(0x88171D24),
+            glassBorderColor: const Color(0x3D5EEAD4),
+            glassHighlight: const Color(0x222DD4BF),
+            productImageStage: neutralStage,
+            buyGradient: darkBuy,
+            backgroundGradient: darkBg,
+            authBackgroundGradient: darkAuthBg,
+            preferSolidCards: true,
+            hasGraffitiBackdrop: true,
+            glassLevel: glassLevel,
+          );
+        }
+        return StoreThemeTokens(
+          style: StoreThemeStyle.editorialMistGraffiti,
+          background: const Color(0xFFF7F8F5),
+          surfaceCard: const Color(0xFFFFFFFF),
+          surfaceSubtle: const Color(0xFFEDF1EF),
+          buyActionColor: const Color(0xFF0F766E),
+          buyActionForeground: const Color(0xFFFFFFFF),
+          secondaryAccent: const Color(0xFF0D9488),
+          textPrimary: const Color(0xFF111827),
+          textMuted: const Color(0xFF64748B),
+          ratingBadgeColor: const Color(0xFFF59E0B),
+          borderColor: const Color(0xFFE1E7E4),
+          borderWidth: 1,
+          hardShadowOffset: Offset.zero,
+          cardRadius: 20,
+          buttonRadius: 15,
+          glassColor: const Color(0xC2FFFFFF),
+          glassBorderColor: const Color(0xF0FFFFFF),
+          glassHighlight: const Color(0x260F766E),
+          productImageStage: neutralStage,
+          buyGradient: lightBuy,
+          backgroundGradient: lightBg,
+          authBackgroundGradient: lightAuthBg,
+          preferSolidCards: true,
+          hasGraffitiBackdrop: true,
+          glassLevel: glassLevel,
+        );
     }
   }
 
@@ -505,6 +830,15 @@ class AppTheme {
           break;
         case StoreThemeStyle.freshOrganicBotanical:
           fontFamily = GoogleFonts.nunito().fontFamily;
+          break;
+        case StoreThemeStyle.sunsetBerry:
+          fontFamily = GoogleFonts.plusJakartaSans().fontFamily;
+          break;
+        case StoreThemeStyle.peachBlushGradient:
+          fontFamily = GoogleFonts.plusJakartaSans().fontFamily;
+          break;
+        case StoreThemeStyle.editorialMistGraffiti:
+          fontFamily = GoogleFonts.spaceGrotesk().fontFamily;
           break;
       }
     } catch (_) {

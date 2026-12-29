@@ -906,6 +906,38 @@ class _FloatingAmbientBackdropState extends State<FloatingAmbientBackdrop>
   @override
   Widget build(BuildContext context) {
     final tokens = context.storeTokens;
+    final customGradient = widget.subtle
+        ? tokens.backgroundGradient
+        : (tokens.authBackgroundGradient ?? tokens.backgroundGradient);
+
+    // Themes with an explicit calm background gradient render it even with glass off,
+    // without loud drifting orbs competing with product photos or gradient buy buttons.
+    if (customGradient != null) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
+      return IgnorePointer(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(gradient: customGradient),
+            ),
+            if (tokens.hasGraffitiBackdrop)
+              RepaintBoundary(
+                child: CustomPaint(
+                  painter: _MinimalGraffitiPainter(
+                    isDark: isDark,
+                    inkColor: tokens.textPrimary,
+                    accentColor: tokens.buyActionColor,
+                    secondaryColor: tokens.secondaryAccent,
+                    subtle: widget.subtle,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+
     if (!tokens.glassEnabled) {
       return const SizedBox.shrink();
     }
@@ -1024,6 +1056,169 @@ class _FloatingAmbientBackdropState extends State<FloatingAmbientBackdrop>
       ),
     );
   }
+}
+
+class _MinimalGraffitiPainter extends CustomPainter {
+  const _MinimalGraffitiPainter({
+    required this.isDark,
+    required this.inkColor,
+    required this.accentColor,
+    required this.secondaryColor,
+    required this.subtle,
+  });
+
+  final bool isDark;
+  final Color inkColor;
+  final Color accentColor;
+  final Color secondaryColor;
+  final bool subtle;
+
+  void _drawSpark(Canvas canvas, Offset c, double r, Paint paint) {
+    final p = Path()
+      ..moveTo(c.dx, c.dy - r)
+      ..quadraticBezierTo(c.dx + r * 0.14, c.dy - r * 0.14, c.dx + r, c.dy)
+      ..quadraticBezierTo(c.dx + r * 0.14, c.dy + r * 0.14, c.dx, c.dy + r)
+      ..quadraticBezierTo(c.dx - r * 0.14, c.dy + r * 0.14, c.dx - r, c.dy)
+      ..quadraticBezierTo(c.dx - r * 0.14, c.dy - r * 0.14, c.dx, c.dy - r)
+      ..close();
+    canvas.drawPath(p, paint);
+  }
+
+  void _drawCrown(Canvas canvas, Offset center, double width, Paint paint) {
+    final h = width * 0.56;
+    final left = center.dx - width / 2;
+    final right = center.dx + width / 2;
+    final top = center.dy - h / 2;
+    final bottom = center.dy + h / 2;
+    final path = Path()
+      ..moveTo(left + width * 0.08, bottom)
+      ..lineTo(left, top + h * 0.25)
+      ..lineTo(left + width * 0.28, top + h * 0.58)
+      ..lineTo(center.dx, top)
+      ..lineTo(right - width * 0.28, top + h * 0.58)
+      ..lineTo(right, top + h * 0.25)
+      ..lineTo(right - width * 0.08, bottom)
+      ..quadraticBezierTo(center.dx, bottom + h * 0.10, left + width * 0.08, bottom);
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final baseBoost = subtle ? 1.0 : 1.28;
+    final inkAlpha = ((isDark ? 0.068 : 0.052) * baseBoost).clamp(0.0, 0.11);
+    final accentAlpha = ((isDark ? 0.095 : 0.070) * baseBoost).clamp(0.0, 0.14);
+
+    final fineInk = Paint()
+      ..color = inkColor.withValues(alpha: inkAlpha)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final boldArc = Paint()
+      ..color = accentColor.withValues(alpha: accentAlpha)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.4
+      ..strokeCap = StrokeCap.round;
+
+    final dotPaint = Paint()
+      ..color = secondaryColor.withValues(alpha: accentAlpha * 0.9)
+      ..style = PaintingStyle.fill;
+
+    final sparkPaint = Paint()
+      ..color = accentColor.withValues(alpha: accentAlpha * 1.1)
+      ..style = PaintingStyle.fill;
+
+    // 1. Top-right sweeping spray-stroke double curve
+    final topRightArc = Path()
+      ..moveTo(w * 0.64, h * -0.02)
+      ..cubicTo(w * 0.72, h * 0.09, w * 0.90, h * 0.07, w * 1.04, h * 0.16);
+    canvas.drawPath(topRightArc, boldArc);
+
+    final topRightGhost = Path()
+      ..moveTo(w * 0.70, h * -0.01)
+      ..cubicTo(w * 0.78, h * 0.07, w * 0.92, h * 0.05, w * 1.05, h * 0.12);
+    canvas.drawPath(topRightGhost, fineInk..strokeWidth = 1.1);
+
+    // 2. Top-left diagonal hatch ticks (minimal streetwear cadence)
+    for (int i = 0; i < 4; i++) {
+      final ox = 16.0 + i * 11.0;
+      canvas.drawLine(
+        Offset(ox, h * 0.07 + i * 2.5),
+        Offset(ox + 9.0, h * 0.05 + i * 2.5),
+        fineInk..strokeWidth = 1.4,
+      );
+    }
+
+    // 3. Minimalist hollow street crown rotated slightly on upper-right edge
+    canvas.save();
+    canvas.translate(w * 0.88, h * 0.24);
+    canvas.rotate(0.22);
+    _drawCrown(canvas, Offset.zero, 34, fineInk..strokeWidth = 1.5);
+    canvas.restore();
+
+    // 4. Mid-left faint spray halftone dot cluster
+    const cols = 4;
+    const rows = 5;
+    for (int r = 0; r < rows; r++) {
+      for (int c = 0; c < cols; c++) {
+        final radius = (1.9 - (r + c) * 0.18).clamp(0.7, 2.0);
+        canvas.drawCircle(
+          Offset(14.0 + c * 11.0, h * 0.42 + r * 11.0),
+          radius,
+          dotPaint,
+        );
+      }
+    }
+
+    // 5. Lower-right subtle geometric stencil ring & crosshair
+    final ringCenter = Offset(w * 0.94, h * 0.68);
+    canvas.drawCircle(ringCenter, 46, fineInk..strokeWidth = 1.2);
+    canvas.drawCircle(
+      ringCenter,
+      26,
+      Paint()
+        ..color = accentColor.withValues(alpha: accentAlpha * 0.7)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2,
+    );
+    canvas.drawLine(
+      ringCenter + const Offset(-10, 0),
+      ringCenter + const Offset(10, 0),
+      fineInk..strokeWidth = 1.1,
+    );
+    canvas.drawLine(
+      ringCenter + const Offset(0, -10),
+      ringCenter + const Offset(0, 10),
+      fineInk..strokeWidth = 1.1,
+    );
+
+    // 6. Bottom-left dynamic tag swoosh underline
+    final swoosh = Path()
+      ..moveTo(w * -0.04, h * 0.84)
+      ..cubicTo(w * 0.14, h * 0.78, w * 0.28, h * 0.88, w * 0.46, h * 0.82);
+    canvas.drawPath(swoosh, boldArc..strokeWidth = 2.0);
+    final swooshEcho = Path()
+      ..moveTo(w * 0.02, h * 0.87)
+      ..quadraticBezierTo(w * 0.18, h * 0.84, w * 0.34, h * 0.86);
+    canvas.drawPath(swooshEcho, fineInk..strokeWidth = 1.1);
+
+    // 7. Crisp 4-point editorial sparkles
+    _drawSpark(canvas, Offset(w * 0.16, h * 0.15), 8.5, sparkPaint);
+    _drawSpark(canvas, Offset(w * 0.82, h * 0.46), 7.0, sparkPaint);
+    _drawSpark(canvas, Offset(w * 0.24, h * 0.72), 6.0, sparkPaint);
+    _drawSpark(canvas, Offset(w * 0.72, h * 0.89), 9.0, sparkPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _MinimalGraffitiPainter oldDelegate) =>
+      oldDelegate.isDark != isDark ||
+      oldDelegate.inkColor != inkColor ||
+      oldDelegate.accentColor != accentColor ||
+      oldDelegate.secondaryColor != secondaryColor ||
+      oldDelegate.subtle != subtle;
 }
 
 class _RadialOrb extends StatelessWidget {
@@ -1873,10 +2068,11 @@ class _FlyingArcItemState extends State<_FlyingArcItem>
 }
 
 // ============================================================================
-// #4: TELEGRAM-STYLE CIRCULAR THEME REVEAL
+// #4: SMOOTH GPU CROSS-DISSOLVE THEME TRANSITION
 // ============================================================================
 
-/// Wraps the root MaterialApp child to support circular snapshot theme reveals.
+/// Wraps the root MaterialApp child to perform a silky GPU cross-dissolve when
+/// switching between light and dark themes (zero ClipPath/mask jank).
 class ThemeRevealScope extends StatefulWidget {
   const ThemeRevealScope({super.key, required this.child});
 
@@ -1884,8 +2080,8 @@ class ThemeRevealScope extends StatefulWidget {
 
   static _ThemeRevealScopeState? _active;
 
-  /// Captures the current frame, invokes [toggleTheme], and expands a circular
-  /// reveal wave from [originContext] (or screen center if omitted).
+  /// Captures the current frame, invokes [toggleTheme], and smoothly dissolves
+  /// the previous theme away to reveal the new theme underneath.
   static Future<void> toggleWithReveal({
     BuildContext? originContext,
     required Future<void> Function() toggleTheme,
@@ -1895,14 +2091,7 @@ class ThemeRevealScope extends StatefulWidget {
       await toggleTheme();
       return;
     }
-    Offset? center;
-    if (originContext != null && originContext.mounted) {
-      final ro = originContext.findRenderObject();
-      if (ro is RenderBox && ro.hasSize && ro.attached) {
-        center = ro.localToGlobal(Offset(ro.size.width / 2, ro.size.height / 2));
-      }
-    }
-    await state._startReveal(center, toggleTheme);
+    await state._startDissolve(toggleTheme);
   }
 
   @override
@@ -1914,7 +2103,6 @@ class _ThemeRevealScopeState extends State<ThemeRevealScope>
   final _boundaryKey = GlobalKey();
   late final AnimationController _ctrl;
   ui.Image? _snapshot;
-  Offset _origin = Offset.zero;
   bool _animating = false;
 
   @override
@@ -1923,7 +2111,7 @@ class _ThemeRevealScopeState extends State<ThemeRevealScope>
     ThemeRevealScope._active = this;
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 520),
+      duration: const Duration(milliseconds: 320),
     );
     _ctrl.addStatusListener((status) {
       if (status == AnimationStatus.completed) {
@@ -1939,10 +2127,7 @@ class _ThemeRevealScopeState extends State<ThemeRevealScope>
     });
   }
 
-  Future<void> _startReveal(
-    Offset? center,
-    Future<void> Function() toggleTheme,
-  ) async {
+  Future<void> _startDissolve(Future<void> Function() toggleTheme) async {
     if (_animating) {
       await toggleTheme();
       return;
@@ -1952,7 +2137,7 @@ class _ThemeRevealScopeState extends State<ThemeRevealScope>
       final ro = _boundaryKey.currentContext?.findRenderObject();
       if (ro is RenderRepaintBoundary) {
         final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0;
-        captured = await ro.toImage(pixelRatio: math.min(dpr, 2.0));
+        captured = await ro.toImage(pixelRatio: math.min(dpr, 1.5));
       }
     } catch (_) {
       captured = null;
@@ -1963,13 +2148,11 @@ class _ThemeRevealScopeState extends State<ThemeRevealScope>
       return;
     }
 
-    final size = MediaQuery.sizeOf(context);
     setState(() {
       _snapshot = captured;
-      _origin = center ?? Offset(size.width / 2, size.height / 2);
       _animating = true;
     });
-    HapticFeedback.lightImpact();
+    HapticFeedback.selectionClick();
     await toggleTheme();
     await WidgetsBinding.instance.endOfFrame;
     if (mounted) {
@@ -1997,87 +2180,30 @@ class _ThemeRevealScopeState extends State<ThemeRevealScope>
             child: IgnorePointer(
               child: AnimatedBuilder(
                 animation: _ctrl,
-                builder: (_, _) {
-                  final t = Curves.easeInOutQuart.transform(_ctrl.value);
-                  return Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      ClipPath(
-                        clipper: _InvertedCircleClipper(
-                          center: _origin,
-                          progress: t,
-                        ),
-                        child: RawImage(
-                          image: _snapshot,
-                          fit: BoxFit.cover,
-                          filterQuality: FilterQuality.low,
-                        ),
-                      ),
-                      CustomPaint(
-                        painter: _RevealRimPainter(
-                          center: _origin,
-                          progress: t,
-                        ),
-                      ),
-                    ],
+                builder: (_, child) {
+                  final t = Curves.easeInOutCubic.transform(_ctrl.value);
+                  final opacity = (1.0 - t).clamp(0.0, 1.0);
+                  final scale = 1.0 + (t * 0.012);
+                  return Opacity(
+                    opacity: opacity,
+                    child: Transform.scale(
+                      scale: scale,
+                      alignment: Alignment.center,
+                      child: child,
+                    ),
                   );
                 },
+                child: RawImage(
+                  image: _snapshot,
+                  fit: BoxFit.cover,
+                  filterQuality: FilterQuality.low,
+                ),
               ),
             ),
           ),
       ],
     );
   }
-}
-
-class _InvertedCircleClipper extends CustomClipper<Path> {
-  _InvertedCircleClipper({required this.center, required this.progress});
-
-  final Offset center;
-  final double progress;
-
-  @override
-  Path getClip(Size size) {
-    final maxDx = math.max(center.dx, size.width - center.dx);
-    final maxDy = math.max(center.dy, size.height - center.dy);
-    final maxRadius = math.sqrt(maxDx * maxDx + maxDy * maxDy) + 8;
-    final radius = maxRadius * progress;
-
-    return Path()
-      ..fillType = PathFillType.evenOdd
-      ..addRect(Offset.zero & size)
-      ..addOval(Rect.fromCircle(center: center, radius: radius));
-  }
-
-  @override
-  bool shouldReclip(covariant _InvertedCircleClipper oldClipper) =>
-      oldClipper.progress != progress || oldClipper.center != center;
-}
-
-class _RevealRimPainter extends CustomPainter {
-  _RevealRimPainter({required this.center, required this.progress});
-
-  final Offset center;
-  final double progress;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (progress <= 0.01 || progress >= 0.99) return;
-    final maxDx = math.max(center.dx, size.width - center.dx);
-    final maxDy = math.max(center.dy, size.height - center.dy);
-    final maxRadius = math.sqrt(maxDx * maxDx + maxDy * maxDy) + 8;
-    final radius = maxRadius * progress;
-    final alpha = (1.0 - progress).clamp(0.0, 1.0) * 0.45;
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.0
-      ..color = Colors.white.withValues(alpha: alpha);
-    canvas.drawCircle(center, radius, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _RevealRimPainter oldDelegate) =>
-      oldDelegate.progress != progress || oldDelegate.center != center;
 }
 
 // ============================================================================

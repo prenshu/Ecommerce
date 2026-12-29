@@ -399,7 +399,7 @@ class ThemeSurfaceCard extends StatelessWidget {
     final tokens = context.storeTokens;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final radius = borderRadius ?? tokens.cardRadius;
-    final useGlass = tokens.glassEnabled;
+    final useGlass = tokens.glassEnabled && !tokens.preferSolidCards;
     final strength = tokens.glassStrength;
 
     final fillAlpha = isDark
@@ -742,11 +742,27 @@ class _BuyPrimaryButtonState extends State<BuyPrimaryButton> {
                     ),
                   ],
                 )
-              : null,
+              : (enabled && tokens.buyGradient != null)
+                  ? BoxDecoration(
+                      gradient: tokens.buyGradient,
+                      borderRadius: BorderRadius.circular(tokens.buttonRadius),
+                      boxShadow: [
+                        BoxShadow(
+                          color: tokens.buyGradient!.colors.last
+                              .withValues(alpha: 0.28),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    )
+                  : null,
           child: ElevatedButton(
             onPressed: enabled ? widget.onPressed : null,
             style: ElevatedButton.styleFrom(
-              backgroundColor: tokens.buyActionColor,
+              backgroundColor: (enabled && tokens.buyGradient != null)
+                  ? Colors.transparent
+                  : tokens.buyActionColor,
+              shadowColor: Colors.transparent,
               foregroundColor: tokens.buyActionForeground,
               padding: EdgeInsets.symmetric(
                 horizontal: widget.compact ? 12 : 20,
@@ -995,25 +1011,32 @@ class ProductCard extends StatelessWidget {
                       if (product.discountPercent > 0)
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
+                            horizontal: 7,
+                            vertical: 3,
                           ),
-                          decoration: BoxDecoration(
-                            color: tokens.surfaceCard.withValues(alpha: 0.86),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: tokens.ratingBadgeColor.withValues(
-                                alpha: 0.5,
-                              ),
-                              width: 0.7,
-                            ),
-                          ),
+                          decoration: tokens.buyGradient != null
+                              ? BoxDecoration(
+                                  gradient: tokens.buyGradient,
+                                  borderRadius: BorderRadius.circular(8),
+                                )
+                              : BoxDecoration(
+                                  color: tokens.surfaceCard.withValues(alpha: 0.86),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: tokens.ratingBadgeColor.withValues(
+                                      alpha: 0.5,
+                                    ),
+                                    width: 0.7,
+                                  ),
+                                ),
                           child: Text(
                             '-${product.discountPercent}%',
                             style: TextStyle(
-                              fontSize: 9,
-                              fontWeight: FontWeight.w700,
-                              color: tokens.textPrimary,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w800,
+                              color: tokens.buyGradient != null
+                                  ? tokens.buyActionForeground
+                                  : tokens.textPrimary,
                             ),
                           ),
                         )
