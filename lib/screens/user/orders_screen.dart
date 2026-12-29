@@ -79,10 +79,15 @@ class _OrdersScreenState extends State<OrdersScreen> {
                     .map(
                       (f) => Padding(
                         padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          label: Text(f),
-                          selected: _filter == f,
-                          onSelected: (_) => setState(() => _filter = f),
+                        child: LiquidTouchSurface(
+                          mode: LiquidTouchMode.pill,
+                          borderRadius: 20,
+                          enableHaptic: false,
+                          child: ChoiceChip(
+                            label: Text(f),
+                            selected: _filter == f,
+                            onSelected: (_) => setState(() => _filter = f),
+                          ),
                         ),
                       ),
                     )

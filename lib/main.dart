@@ -122,8 +122,10 @@ class _EcommerceAppState extends State<EcommerceApp> {
             themeMode: view.isDarkMode ? ThemeMode.dark : ThemeMode.light,
             themeAnimationDuration: const Duration(milliseconds: 0),
             themeAnimationCurve: Curves.linear,
-            builder: (_, child) => ThemeRevealScope(
-              child: child ?? const SizedBox.shrink(),
+            builder: (_, child) => WaterGlassTouchOverlay(
+              child: ThemeRevealScope(
+                child: child ?? const SizedBox.shrink(),
+              ),
             ),
             home: AnimatedSwitcher(
               duration: const Duration(milliseconds: 420),
