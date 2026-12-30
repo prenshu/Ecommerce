@@ -1000,9 +1000,11 @@ function doPost(e) {
   }
 
   Future<void> toggleDarkMode([bool? value]) async {
-    _isDarkMode = value ?? !_isDarkMode;
-    await _prefs?.setBool('is_dark_mode', _isDarkMode);
+    final next = value ?? !_isDarkMode;
+    if (_isDarkMode == next) return;
+    _isDarkMode = next;
     notifyListeners();
+    unawaited(_prefs?.setBool('is_dark_mode', _isDarkMode) ?? Future.value());
   }
 
   Future<void> setGlassLevel(GlassLevel level) async {
