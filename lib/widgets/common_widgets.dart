@@ -217,12 +217,12 @@ class GlassContainer extends StatelessWidget {
 
     final innerContent = Stack(
       children: [
-        if (useGlass && !tokens.isBrutalist) ...[
+        if (useGlass && !tokens.isBrutalist)
           Positioned(
             top: 0,
             left: 0,
             right: 0,
-            height: 30,
+            height: 28,
             child: IgnorePointer(
               child: DecoratedBox(
                 decoration: BoxDecoration(
@@ -231,7 +231,7 @@ class GlassContainer extends StatelessWidget {
                     end: Alignment.bottomCenter,
                     colors: [
                       Colors.white.withValues(
-                        alpha: (isDark ? 0.18 : 0.50) * strength,
+                        alpha: (isDark ? 0.14 : 0.42) * strength,
                       ),
                       Colors.white.withValues(alpha: 0.0),
                     ],
@@ -240,29 +240,6 @@ class GlassContainer extends StatelessWidget {
               ),
             ),
           ),
-          Positioned(
-            bottom: 0,
-            left: 0,
-            right: 0,
-            height: 18,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.bottomCenter,
-                    end: Alignment.topCenter,
-                    colors: [
-                      tokens.glassHighlight.withValues(
-                        alpha: (isDark ? 0.14 : 0.18) * strength,
-                      ),
-                      Colors.transparent,
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
         Padding(
           padding: padding,
           child: Material(
@@ -1408,45 +1385,41 @@ class FloatingCompareBar extends StatelessWidget {
     if (items.isEmpty) return const SizedBox.shrink();
     final tokens = context.storeTokens;
 
-    return LiquidTouchSurface(
-      mode: LiquidTouchMode.pill,
+    return GlassContainer(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       borderRadius: 24,
-      child: GlassContainer(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        borderRadius: 24,
-        enableBlur: true,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.compare_arrows_rounded,
-              size: 18,
-              color: tokens.buyActionColor,
-            ),
-            const SizedBox(width: 6),
-            InkWell(
-              onTap: () => showProductCompareSheet(context),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-                child: Text(
-                  items.length == 2
-                      ? 'Compare 2 items'
-                      : 'Compare (1/2) • Pick 1 more',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: tokens.textPrimary,
-                  ),
+      enableBlur: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.compare_arrows_rounded,
+            size: 18,
+            color: tokens.buyActionColor,
+          ),
+          const SizedBox(width: 6),
+          InkWell(
+            onTap: () => showProductCompareSheet(context),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+              child: Text(
+                items.length == 2
+                    ? 'Compare 2 items'
+                    : 'Compare (1/2) • Pick 1 more',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: tokens.textPrimary,
                 ),
               ),
             ),
-            const SizedBox(width: 4),
-            GestureDetector(
-              onTap: state.clearCompare,
-              child: Icon(Icons.close_rounded, size: 16, color: tokens.textMuted),
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(width: 4),
+          GestureDetector(
+            onTap: state.clearCompare,
+            child: Icon(Icons.close_rounded, size: 16, color: tokens.textMuted),
+          ),
+        ],
       ),
     );
   }

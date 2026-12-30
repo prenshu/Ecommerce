@@ -535,104 +535,88 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                     ],
                   ),
                   actions: [
-                    LiquidTouchSurface(
-                      mode: LiquidTouchMode.icon,
-                      borderRadius: 20,
-                      child: IconButton(
-                        tooltip: compared ? 'Compare selected' : 'Compare item',
-                        onPressed: () {
-                          final err = state.toggleCompare(product);
-                          if (err != null) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(err)),
-                            );
-                          } else if (state.comparedProducts.length == 2) {
-                            showProductCompareSheet(context);
-                          } else {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  state.isCompared(product.id)
-                                      ? '${product.name} added to compare'
-                                      : '${product.name} removed from compare',
-                                ),
-                                action: state.comparedProducts.isNotEmpty
-                                    ? SnackBarAction(
-                                        label: 'View',
-                                        onPressed: () =>
-                                            showProductCompareSheet(context),
-                                      )
-                                    : null,
+                    IconButton(
+                      tooltip: compared ? 'Compare selected' : 'Compare item',
+                      onPressed: () {
+                        final err = state.toggleCompare(product);
+                        if (err != null) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(err)),
+                          );
+                        } else if (state.comparedProducts.length == 2) {
+                          showProductCompareSheet(context);
+                        } else {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                state.isCompared(product.id)
+                                    ? '${product.name} added to compare'
+                                    : '${product.name} removed from compare',
                               ),
-                            );
-                          }
-                        },
-                        icon: Icon(
-                          Icons.compare_arrows_rounded,
-                          color: compared ? tokens.buyActionColor : null,
-                        ),
+                              action: state.comparedProducts.isNotEmpty
+                                  ? SnackBarAction(
+                                      label: 'View',
+                                      onPressed: () =>
+                                          showProductCompareSheet(context),
+                                    )
+                                  : null,
+                            ),
+                          );
+                        }
+                      },
+                      icon: Icon(
+                        Icons.compare_arrows_rounded,
+                        color: compared ? tokens.buyActionColor : null,
                       ),
                     ),
-                    LiquidTouchSurface(
-                      mode: LiquidTouchMode.icon,
-                      borderRadius: 20,
-                      child: IconButton(
-                        tooltip: 'Share product',
-                        onPressed: () async {
-                          final shareUrl = state.productShareUrl(product.id);
-                          final shareText =
-                              'Check out ${product.name} (${state.formatPrice(product.price)}) on ${state.storeName}!\n$shareUrl';
-                          final messenger = ScaffoldMessenger.of(context);
-                          try {
-                            await SharePlus.instance.share(
-                              ShareParams(
-                                text: shareText,
-                                subject: '${product.name} • ${state.storeName}',
+                    IconButton(
+                      tooltip: 'Share product',
+                      onPressed: () async {
+                        final shareUrl = state.productShareUrl(product.id);
+                        final shareText =
+                            'Check out ${product.name} (${state.formatPrice(product.price)}) on ${state.storeName}!\n$shareUrl';
+                        final messenger = ScaffoldMessenger.of(context);
+                        try {
+                          await SharePlus.instance.share(
+                            ShareParams(
+                              text: shareText,
+                              subject: '${product.name} • ${state.storeName}',
+                            ),
+                          );
+                        } catch (_) {
+                          await Clipboard.setData(
+                            ClipboardData(text: shareText),
+                          );
+                          messenger.showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Product share link copied to clipboard!',
                               ),
-                            );
-                          } catch (_) {
-                            await Clipboard.setData(
-                              ClipboardData(text: shareText),
-                            );
-                            messenger.showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Product share link copied to clipboard!',
-                                ),
-                              ),
-                            );
-                          }
-                        },
-                        icon: const Icon(Icons.share_outlined),
-                      ),
+                            ),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.share_outlined),
                     ),
-                    LiquidTouchSurface(
-                      mode: LiquidTouchMode.icon,
-                      borderRadius: 20,
-                      child: IconButton(
-                        onPressed: () => state.toggleWishlist(product.id),
-                        icon: Icon(
-                          wishlisted
-                              ? Icons.favorite_rounded
-                              : Icons.favorite_border_rounded,
-                          color: wishlisted ? const Color(0xFFEF4444) : null,
-                        ),
+                    IconButton(
+                      onPressed: () => state.toggleWishlist(product.id),
+                      icon: Icon(
+                        wishlisted
+                            ? Icons.favorite_rounded
+                            : Icons.favorite_border_rounded,
+                        color: wishlisted ? const Color(0xFFEF4444) : null,
                       ),
                     ),
                     FlyToBagTarget(
-                      child: LiquidTouchSurface(
-                        mode: LiquidTouchMode.icon,
-                        borderRadius: 20,
-                        child: IconButton(
-                          onPressed: () {
-                            Navigator.of(context).push(
-                              MotionRoute.slideFade(const CartCheckoutScreen()),
-                            );
-                          },
-                          icon: AnimatedNumericBadge(
-                            count: state.cartCount,
-                            child: const Icon(Icons.shopping_bag_outlined),
-                          ),
+                      child: IconButton(
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MotionRoute.slideFade(const CartCheckoutScreen()),
+                          );
+                        },
+                        icon: AnimatedNumericBadge(
+                          count: state.cartCount,
+                          child: const Icon(Icons.shopping_bag_outlined),
                         ),
                       ),
                     ),
@@ -1174,17 +1158,12 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                       ),
                       child: Row(
                         children: [
-                          LiquidTouchSurface(
-                            mode: LiquidTouchMode.icon,
-                            borderRadius: 16,
-                            enabled: _quantity > 1,
-                            child: IconButton(
-                              visualDensity: VisualDensity.compact,
-                              icon: const Icon(Icons.remove_rounded, size: 18),
-                              onPressed: _quantity > 1
-                                  ? () => setState(() => _quantity--)
-                                  : null,
-                            ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.remove_rounded, size: 18),
+                            onPressed: _quantity > 1
+                                ? () => setState(() => _quantity--)
+                                : null,
                           ),
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -1196,17 +1175,12 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                               ),
                             ),
                           ),
-                          LiquidTouchSurface(
-                            mode: LiquidTouchMode.icon,
-                            borderRadius: 16,
-                            enabled: _quantity < product.stock,
-                            child: IconButton(
-                              visualDensity: VisualDensity.compact,
-                              icon: const Icon(Icons.add_rounded, size: 18),
-                              onPressed: _quantity < product.stock
-                                  ? () => setState(() => _quantity++)
-                                  : null,
-                            ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.add_rounded, size: 18),
+                            onPressed: _quantity < product.stock
+                                ? () => setState(() => _quantity++)
+                                : null,
                           ),
                         ],
                       ),
@@ -1247,14 +1221,10 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                         ),
                       ),
                     ),
-                    LiquidTouchSurface(
-                      mode: LiquidTouchMode.pill,
-                      borderRadius: tokens.buttonRadius,
-                      child: OutlinedButton.icon(
-                        onPressed: () => _showWriteReviewModal(context, product),
-                        icon: const Icon(Icons.rate_review_outlined, size: 17),
-                        label: const Text('Write Review'),
-                      ),
+                    OutlinedButton.icon(
+                      onPressed: () => _showWriteReviewModal(context, product),
+                      icon: const Icon(Icons.rate_review_outlined, size: 17),
+                      label: const Text('Write Review'),
                     ),
                   ],
                 ),
@@ -1271,24 +1241,19 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                         .map(
                           (f) => Padding(
                             padding: const EdgeInsets.only(right: 8),
-                            child: LiquidTouchSurface(
-                              mode: LiquidTouchMode.pill,
-                              borderRadius: 20,
-                              enableHaptic: false,
-                              child: ChoiceChip(
-                                label: Text(f),
-                                selected: _reviewFilter == f,
-                                selectedColor: tokens.buyActionColor,
-                                labelStyle: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: _reviewFilter == f
-                                      ? tokens.buyActionForeground
-                                      : tokens.textPrimary,
-                                ),
-                                onSelected: (_) =>
-                                    setState(() => _reviewFilter = f),
+                            child: ChoiceChip(
+                              label: Text(f),
+                              selected: _reviewFilter == f,
+                              selectedColor: tokens.buyActionColor,
+                              labelStyle: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: _reviewFilter == f
+                                    ? tokens.buyActionForeground
+                                    : tokens.textPrimary,
                               ),
+                              onSelected: (_) =>
+                                  setState(() => _reviewFilter = f),
                             ),
                           ),
                         )
@@ -1572,42 +1537,37 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                   children: [
                     Expanded(
                       child: Builder(
-                        builder: (btnCtx) => LiquidTouchSurface(
-                          mode: LiquidTouchMode.pill,
-                          borderRadius: tokens.buttonRadius,
-                          enabled: product.stock > 0,
-                          child: OutlinedButton.icon(
-                            onPressed: product.stock > 0
-                                ? () {
-                                    FlyToBag.launch(
-                                      fromContext: btnCtx,
-                                      ringColor: tokens.buyActionColor,
-                                      visual: activeVariantImg != null
-                                          ? ProductVisual.buildImageRef(
-                                              activeVariantImg,
-                                              fit: BoxFit.cover,
-                                              borderRadius: 12,
-                                              fallback: ProductVisual(
-                                                product: product,
-                                                borderRadius: 12,
-                                              ),
-                                            )
-                                          : ProductVisual(
+                        builder: (btnCtx) => OutlinedButton.icon(
+                          onPressed: product.stock > 0
+                              ? () {
+                                  FlyToBag.launch(
+                                    fromContext: btnCtx,
+                                    ringColor: tokens.buyActionColor,
+                                    visual: activeVariantImg != null
+                                        ? ProductVisual.buildImageRef(
+                                            activeVariantImg,
+                                            fit: BoxFit.cover,
+                                            borderRadius: 12,
+                                            fallback: ProductVisual(
                                               product: product,
                                               borderRadius: 12,
                                             ),
-                                    );
-                                    state.addToCart(
-                                      product,
-                                      variant: _selectedVariant,
-                                      quantity: _quantity,
-                                      showPopup: false,
-                                    );
-                                  }
-                                : null,
-                            icon: const Icon(Icons.add_shopping_cart_rounded),
-                            label: const Text('Add to Bag'),
-                          ),
+                                          )
+                                        : ProductVisual(
+                                            product: product,
+                                            borderRadius: 12,
+                                          ),
+                                  );
+                                  state.addToCart(
+                                    product,
+                                    variant: _selectedVariant,
+                                    quantity: _quantity,
+                                    showPopup: false,
+                                  );
+                                }
+                              : null,
+                          icon: const Icon(Icons.add_shopping_cart_rounded),
+                          label: const Text('Add to Bag'),
                         ),
                       ),
                     ),

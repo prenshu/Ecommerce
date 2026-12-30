@@ -3,7 +3,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
@@ -849,14 +848,12 @@ class LiquidTouchSurface extends StatefulWidget {
 }
 
 class _LiquidTouchSurfaceState extends State<LiquidTouchSurface>
-    with TickerProviderStateMixin {
+    with SingleTickerProviderStateMixin {
   late final AnimationController _springCtrl;
-  late final AnimationController _rippleCtrl;
   final ValueNotifier<int> _paintTick = ValueNotifier<int>(0);
   late final Listenable _animListenable;
   Offset _downGlobal = Offset.zero;
   Offset _localPos = Offset.zero;
-  Offset _rippleOrigin = Offset.zero;
   Offset _dragOffset = Offset.zero;
   Offset _releaseOrigin = Offset.zero;
   Size _widgetSize = Size.zero;
@@ -898,17 +895,12 @@ class _LiquidTouchSurfaceState extends State<LiquidTouchSurface>
   void initState() {
     super.initState();
     _springCtrl = AnimationController.unbounded(vsync: this, value: 0.0);
-    _rippleCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 520),
-    );
-    _animListenable = Listenable.merge([_springCtrl, _rippleCtrl, _paintTick]);
+    _animListenable = Listenable.merge([_springCtrl, _paintTick]);
   }
 
   @override
   void dispose() {
     _springCtrl.dispose();
-    _rippleCtrl.dispose();
     _paintTick.dispose();
     super.dispose();
   }
@@ -933,13 +925,11 @@ class _LiquidTouchSurfaceState extends State<LiquidTouchSurface>
     _releasedByScroll = false;
     _downGlobal = e.position;
     _localPos = e.localPosition;
-    _rippleOrigin = e.localPosition;
     _dragOffset = Offset.zero;
     _releaseOrigin = Offset.zero;
     if (_useHaptic) {
       HapticFeedback.selectionClick();
     }
-    _rippleCtrl.forward(from: 0.0);
     _springCtrl.animateWith(
       SpringSimulation(
         const SpringDescription(mass: 1.0, stiffness: 520.0, damping: 28.0),
@@ -1056,13 +1046,12 @@ class _LiquidTouchSurfaceState extends State<LiquidTouchSurface>
 
               final glowStrength =
                   _releasedByScroll ? pClamped * 0.35 : pClamped;
-              final rippleT = _rippleCtrl.isAnimating ? _rippleCtrl.value : 0.0;
 
               return Transform(
                 alignment: Alignment.center,
                 transform: matrix,
                 child: CustomPaint(
-                  foregroundPainter: (glowStrength > 0.01 || rippleT > 0.001)
+                  foregroundPainter: glowStrength > 0.01
                       ? _LiquidSpecularPainter(
                           intensity: glowStrength,
                           localPosition: _localPos == Offset.zero
@@ -1071,12 +1060,9 @@ class _LiquidTouchSurfaceState extends State<LiquidTouchSurface>
                                   _widgetSize.height / 2,
                                 )
                               : _localPos,
-                          rippleOrigin: _rippleOrigin,
-                          rippleProgress: rippleT,
                           radius: radius,
                           isDark: isDark,
                           tint: widget.glowColor ?? Colors.white,
-                          causticTint: tokens.glassHighlight,
                         )
                       : null,
                   child: child,
@@ -1097,9 +1083,6 @@ class _LiquidSpecularPainter extends CustomPainter {
     required this.radius,
     required this.isDark,
     required this.tint,
-    this.rippleOrigin,
-    this.rippleProgress = 0.0,
-    this.causticTint,
   });
 
   final double intensity;
@@ -1107,14 +1090,10 @@ class _LiquidSpecularPainter extends CustomPainter {
   final double radius;
   final bool isDark;
   final Color tint;
-  final Offset? rippleOrigin;
-  final double rippleProgress;
-  final Color? causticTint;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.width <= 0 || size.height <= 0) return;
-    if (intensity <= 0.01 && rippleProgress <= 0.001) return;
+    if (size.width <= 0 || size.height <= 0 || intensity <= 0.01) return;
     final rect = Offset.zero & size;
     final clampedR = radius.clamp(0.0, math.min(size.width, size.height) / 2);
     final rrect = RRect.fromRectAndRadius(rect, Radius.circular(clampedR));
@@ -1126,115 +1105,62 @@ class _LiquidSpecularPainter extends CustomPainter {
     canvas.save();
     canvas.clipRRect(rrect);
 
-    if (intensity > 0.01) {
-      // Soft luminous radial glass spotlight following finger
-      final spotRadius = math.max(size.width, size.height) * 0.85;
-      final spotAlpha = (isDark ? 0.24 : 0.36) * intensity;
-      final spotPaint = Paint()
-        ..shader = RadialGradient(
-          radius: 1.0,
-          colors: [
-            tint.withValues(alpha: spotAlpha),
-            tint.withValues(alpha: spotAlpha * 0.32),
-            tint.withValues(alpha: 0.0),
-          ],
-          stops: const [0.0, 0.45, 1.0],
-        ).createShader(
-          Rect.fromCircle(center: localPosition, radius: spotRadius),
-        );
-      canvas.drawRect(rect, spotPaint);
-
-      // Subtle overall lift brightness on press
-      canvas.drawRect(
-        rect,
-        Paint()
-          ..color = tint.withValues(alpha: (isDark ? 0.06 : 0.08) * intensity),
+    // Soft luminous radial glass spotlight following finger
+    final spotRadius = math.max(size.width, size.height) * 0.85;
+    final spotAlpha = (isDark ? 0.22 : 0.34) * intensity;
+    final spotPaint = Paint()
+      ..shader = RadialGradient(
+        radius: 1.0,
+        colors: [
+          tint.withValues(alpha: spotAlpha),
+          tint.withValues(alpha: spotAlpha * 0.32),
+          tint.withValues(alpha: 0.0),
+        ],
+        stops: const [0.0, 0.45, 1.0],
+      ).createShader(
+        Rect.fromCircle(center: localPosition, radius: spotRadius),
       );
-    }
+    canvas.drawRect(rect, spotPaint);
 
-    // Internal water-droplet concentric refraction ripples
-    if (rippleProgress > 0.001 && rippleProgress < 0.999) {
-      final eased = Curves.easeOutCubic.transform(rippleProgress);
-      final fade = (1.0 - rippleProgress) * (1.0 - rippleProgress * 0.35);
-      final origin = rippleOrigin ?? localPosition;
-      final maxR = math.max(size.width, size.height) * 1.15 + 18.0;
-      final ringR = maxR * (0.12 + 0.88 * eased);
-      final accent = causticTint ?? tint;
-
-      // Primary water crest ring
-      canvas.drawCircle(
-        origin,
-        ringR,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = (2.6 - 1.6 * eased).clamp(0.8, 2.6)
-          ..color = tint.withValues(alpha: (isDark ? 0.46 : 0.62) * fade),
-      );
-      // Soft trailing caustic ring
-      if (ringR > 10) {
-        canvas.drawCircle(
-          origin,
-          ringR * 0.68,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.1
-            ..color = accent.withValues(alpha: (isDark ? 0.24 : 0.28) * fade),
-        );
-      }
-      // Subtle watery inner bloom
-      canvas.drawCircle(
-        origin,
-        ringR * 0.92,
-        Paint()
-          ..shader = RadialGradient(
-            colors: [
-              tint.withValues(alpha: 0.0),
-              accent.withValues(alpha: (isDark ? 0.14 : 0.16) * fade),
-              tint.withValues(alpha: 0.0),
-            ],
-            stops: const [0.55, 0.88, 1.0],
-          ).createShader(Rect.fromCircle(center: origin, radius: ringR * 0.92)),
-      );
-    }
-
+    // Subtle overall lift brightness on press
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..color = tint.withValues(alpha: (isDark ? 0.05 : 0.07) * intensity),
+    );
     canvas.restore();
 
-    if (intensity > 0.01) {
-      // Crisp luminous liquid-glass rim highlight oriented toward touch point
-      const strokeW = 1.5;
-      final insetRect = rect.deflate(strokeW / 2);
-      final insetRRect = RRect.fromRectAndRadius(
-        insetRect,
-        Radius.circular(math.max(0.0, clampedR - strokeW / 2)),
-      );
-      final rimAlpha = (isDark ? 0.66 : 0.92) * intensity;
-      final rimPaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = strokeW
-        ..shader = LinearGradient(
-          begin: Alignment(ax, ay),
-          end: Alignment(-ax, -ay),
-          stops: const [0.0, 0.45, 1.0],
-          colors: [
-            tint.withValues(alpha: rimAlpha),
-            tint.withValues(alpha: rimAlpha * 0.30),
-            tint.withValues(alpha: rimAlpha * 0.08),
-          ],
-        ).createShader(insetRect);
-      canvas.drawRRect(insetRRect, rimPaint);
-    }
+    // Crisp luminous liquid-glass rim highlight oriented toward touch point
+    const strokeW = 1.4;
+    final insetRect = rect.deflate(strokeW / 2);
+    final insetRRect = RRect.fromRectAndRadius(
+      insetRect,
+      Radius.circular(math.max(0.0, clampedR - strokeW / 2)),
+    );
+    final rimAlpha = (isDark ? 0.62 : 0.88) * intensity;
+    final rimPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeW
+      ..shader = LinearGradient(
+        begin: Alignment(ax, ay),
+        end: Alignment(-ax, -ay),
+        stops: const [0.0, 0.45, 1.0],
+        colors: [
+          tint.withValues(alpha: rimAlpha),
+          tint.withValues(alpha: rimAlpha * 0.28),
+          tint.withValues(alpha: rimAlpha * 0.08),
+        ],
+      ).createShader(insetRect);
+    canvas.drawRRect(insetRRect, rimPaint);
   }
 
   @override
   bool shouldRepaint(covariant _LiquidSpecularPainter oldDelegate) =>
       oldDelegate.intensity != intensity ||
       oldDelegate.localPosition != localPosition ||
-      oldDelegate.rippleOrigin != rippleOrigin ||
-      oldDelegate.rippleProgress != rippleProgress ||
       oldDelegate.radius != radius ||
       oldDelegate.isDark != isDark ||
-      oldDelegate.tint != tint ||
-      oldDelegate.causticTint != causticTint;
+      oldDelegate.tint != tint;
 }
 
 /// Tactile liquid-glass press/hover micro-interaction wrapper (compositor-accelerated).
@@ -2829,305 +2755,4 @@ class ScrollWaveCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => child;
-}
-
-// ============================================================================
-// GLOBAL WATER-GLASS TOUCH RIPPLE & LIQUID WAKE OVERLAY
-// ============================================================================
-
-class _WaterDrop {
-  _WaterDrop({
-    required this.origin,
-    required this.bornAt,
-    required this.maxRadius,
-    required this.lifetimeMs,
-    this.isWake = false,
-  });
-
-  final Offset origin;
-  final Duration bornAt;
-  final double maxRadius;
-  final double lifetimeMs;
-  final bool isWake;
-}
-
-/// App-wide non-blocking liquid water-glass touch ripple & trailing wake overlay.
-///
-/// Mount once in `MaterialApp.builder`. Every tap/press anywhere in the app
-/// spawns concentric glass-water refraction ripples; dragging leaves a delicate
-/// fading wake of luminous droplets. Stops its ticker completely when idle.
-class WaterGlassTouchOverlay extends StatefulWidget {
-  const WaterGlassTouchOverlay({super.key, required this.child});
-
-  final Widget child;
-
-  @override
-  State<WaterGlassTouchOverlay> createState() => _WaterGlassTouchOverlayState();
-}
-
-class _WaterGlassTouchOverlayState extends State<WaterGlassTouchOverlay>
-    with SingleTickerProviderStateMixin {
-  late final Ticker _ticker;
-  final List<_WaterDrop> _drops = [];
-  Duration _elapsed = Duration.zero;
-  Offset? _lastWakePos;
-  Offset? _heldPos;
-  bool _running = false;
-  int _paintVersion = 0;
-  final ValueNotifier<int> _tickNotifier = ValueNotifier<int>(0);
-
-  static const int _maxDrops = 16;
-
-  @override
-  void initState() {
-    super.initState();
-    _ticker = createTicker(_onTick);
-  }
-
-  @override
-  void dispose() {
-    _ticker.dispose();
-    _tickNotifier.dispose();
-    super.dispose();
-  }
-
-  void _ensureRunning() {
-    if (!_running && mounted) {
-      _running = true;
-      _elapsed = Duration.zero;
-      _ticker.start();
-    }
-  }
-
-  void _onTick(Duration elapsed) {
-    _elapsed = elapsed;
-    _drops.removeWhere((d) {
-      final age = (_elapsed - d.bornAt).inMicroseconds / 1000.0;
-      return age >= d.lifetimeMs;
-    });
-    _paintVersion++;
-    _tickNotifier.value = _paintVersion;
-    if (_drops.isEmpty && _heldPos == null && _running) {
-      _running = false;
-      _ticker.stop();
-      _elapsed = Duration.zero;
-    }
-  }
-
-  void _spawnDrop(Offset pos, {bool isWake = false}) {
-    if (_drops.length >= _maxDrops) {
-      _drops.removeAt(0);
-    }
-    _ensureRunning();
-    _drops.add(
-      _WaterDrop(
-        origin: pos,
-        bornAt: _elapsed,
-        maxRadius: isWake ? 38.0 : 88.0,
-        lifetimeMs: isWake ? 420.0 : 660.0,
-        isWake: isWake,
-      ),
-    );
-    _paintVersion++;
-    _tickNotifier.value = _paintVersion;
-  }
-
-  void _onDown(PointerDownEvent e, bool enabled) {
-    if (!enabled) return;
-    _heldPos = e.position;
-    _lastWakePos = e.position;
-    _spawnDrop(e.position);
-  }
-
-  void _onMove(PointerMoveEvent e, bool enabled) {
-    if (!enabled) return;
-    _heldPos = e.position;
-    final last = _lastWakePos;
-    if (last == null || (e.position - last).distance >= 22.0) {
-      _lastWakePos = e.position;
-      _spawnDrop(e.position, isWake: true);
-    }
-  }
-
-  void _onUpOrCancel(PointerEvent _) {
-    _heldPos = null;
-    _lastWakePos = null;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.storeTokens;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final enabled = tokens.glassEnabled && MotionConfig.infiniteAnimations;
-
-    return Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: (e) => _onDown(e, enabled),
-      onPointerMove: (e) => _onMove(e, enabled),
-      onPointerUp: _onUpOrCancel,
-      onPointerCancel: _onUpOrCancel,
-      child: Stack(
-        fit: StackFit.passthrough,
-        children: [
-          widget.child,
-          if (enabled)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: RepaintBoundary(
-                  child: AnimatedBuilder(
-                    animation: _tickNotifier,
-                    builder: (_, _) => CustomPaint(
-                      painter: _WaterGlassPainter(
-                        drops: _drops,
-                        elapsed: _elapsed,
-                        heldPos: _heldPos,
-                        isDark: isDark,
-                        strength: tokens.glassStrength,
-                        accent: tokens.glassHighlight,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _WaterGlassPainter extends CustomPainter {
-  const _WaterGlassPainter({
-    required this.drops,
-    required this.elapsed,
-    required this.heldPos,
-    required this.isDark,
-    required this.strength,
-    required this.accent,
-  });
-
-  final List<_WaterDrop> drops;
-  final Duration elapsed;
-  final Offset? heldPos;
-  final bool isDark;
-  final double strength;
-  final Color accent;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (drops.isEmpty && heldPos == null) return;
-    final power = (0.55 + strength * 0.45).clamp(0.45, 1.0);
-
-    // Subtle liquid lens sheen right under a held finger
-    final held = heldPos;
-    if (held != null) {
-      const lensR = 34.0;
-      canvas.drawCircle(
-        held,
-        lensR,
-        Paint()
-          ..shader = RadialGradient(
-            colors: [
-              Colors.white.withValues(alpha: (isDark ? 0.22 : 0.34) * power),
-              accent.withValues(alpha: (isDark ? 0.14 : 0.16) * power),
-              Colors.transparent,
-            ],
-            stops: const [0.0, 0.55, 1.0],
-          ).createShader(Rect.fromCircle(center: held, radius: lensR)),
-      );
-      canvas.drawCircle(
-        held,
-        14.0,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.15
-          ..color = Colors.white.withValues(alpha: (isDark ? 0.38 : 0.62) * power),
-      );
-    }
-
-    for (final d in drops) {
-      final ageMs = (elapsed - d.bornAt).inMicroseconds / 1000.0;
-      if (ageMs < 0 || ageMs >= d.lifetimeMs) continue;
-      final t = (ageMs / d.lifetimeMs).clamp(0.0, 1.0);
-      final eased = Curves.easeOutCubic.transform(t);
-      final fade = (1.0 - t) * (1.0 - t * 0.25) * power;
-      final r = d.maxRadius * (d.isWake ? (0.18 + 0.82 * eased) : (0.09 + 0.91 * eased));
-
-      // Delicate refraction shadow edge for visibility on light glass/white cards
-      if (!isDark) {
-        canvas.drawCircle(
-          d.origin + const Offset(0, 1.0),
-          r + 0.8,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = d.isWake ? 1.0 : 1.6
-            ..color = Colors.black.withValues(alpha: (d.isWake ? 0.05 : 0.09) * fade),
-        );
-      }
-
-      // Outer luminous water-crest ring
-      canvas.drawCircle(
-        d.origin,
-        r,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = (d.isWake ? 1.4 : 2.3) * (1.0 - 0.55 * eased)
-          ..color = Colors.white.withValues(
-            alpha: (isDark ? (d.isWake ? 0.32 : 0.52) : (d.isWake ? 0.55 : 0.82)) * fade,
-          ),
-      );
-
-      // Inner tinted caustic ring on primary tap droplets
-      if (!d.isWake && r > 12.0) {
-        final innerR = r * 0.64;
-        canvas.drawCircle(
-          d.origin,
-          innerR,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.15
-            ..color = accent.withValues(alpha: (isDark ? 0.30 : 0.38) * fade),
-        );
-
-        // Specular glint arc on top-left of water droplet
-        final arcRect = Rect.fromCircle(center: d.origin, radius: r - 0.5);
-        canvas.drawArc(
-          arcRect,
-          -math.pi * 0.82,
-          math.pi * 0.42,
-          false,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeCap = StrokeCap.round
-            ..strokeWidth = 2.0 * (1.0 - 0.5 * eased)
-            ..color = Colors.white.withValues(alpha: (isDark ? 0.55 : 0.88) * fade),
-        );
-      }
-
-      // Soft watery gradient shimmer inside expanding ring
-      if (r > 6.0) {
-        canvas.drawCircle(
-          d.origin,
-          r,
-          Paint()
-            ..shader = RadialGradient(
-              colors: [
-                Colors.transparent,
-                accent.withValues(
-                  alpha: (isDark ? (d.isWake ? 0.08 : 0.14) : (d.isWake ? 0.09 : 0.15)) * fade,
-                ),
-                Colors.white.withValues(
-                  alpha: (isDark ? 0.06 : 0.12) * fade,
-                ),
-                Colors.transparent,
-              ],
-              stops: const [0.48, 0.78, 0.94, 1.0],
-            ).createShader(Rect.fromCircle(center: d.origin, radius: r)),
-        );
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _WaterGlassPainter oldDelegate) => true;
 }

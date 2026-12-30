@@ -409,10 +409,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               children: _OverviewRange.values.map((r) {
                 final selected = _range == r;
                 return Expanded(
-                  child: LiquidTouchSurface(
-                    mode: LiquidTouchMode.pill,
-                    borderRadius: 10,
-                    enableHaptic: false,
+                  child: GestureDetector(
                     onTap: () => setState(() => _range = r),
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 200),

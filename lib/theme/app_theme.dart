@@ -869,8 +869,6 @@ class AppTheme {
       fontFamily: fontFamily,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: t.background,
-      splashFactory: t.glassEnabled ? NoSplash.splashFactory : InkRipple.splashFactory,
-      highlightColor: t.glassEnabled ? Colors.transparent : null,
       textTheme: textTheme,
       appBarTheme: AppBarTheme(
         backgroundColor: Colors.transparent,
@@ -892,9 +890,7 @@ class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: t.glassEnabled
-            ? t.surfaceSubtle.withValues(alpha: isDark ? 0.72 : 0.78)
-            : t.surfaceSubtle,
+        fillColor: t.surfaceSubtle,
         hintStyle: TextStyle(color: t.textMuted),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
@@ -902,17 +898,11 @@ class AppTheme {
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(t.buttonRadius),
-          borderSide: BorderSide(
-            color: t.glassEnabled ? t.glassBorderColor : t.borderColor,
-            width: t.borderWidth,
-          ),
+          borderSide: BorderSide(color: t.borderColor, width: t.borderWidth),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(t.buttonRadius),
-          borderSide: BorderSide(
-            color: t.glassEnabled ? t.glassBorderColor : t.borderColor,
-            width: t.borderWidth,
-          ),
+          borderSide: BorderSide(color: t.borderColor, width: t.borderWidth),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(t.buttonRadius),
@@ -936,48 +926,6 @@ class AppTheme {
                 : BorderSide.none,
           ),
           textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-        ),
-      ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: t.textPrimary,
-          backgroundColor: t.glassEnabled && !t.isBrutalist
-              ? t.surfaceCard.withValues(alpha: isDark ? 0.56 : 0.72)
-              : null,
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-          side: BorderSide(
-            color: t.glassEnabled && !t.isBrutalist
-                ? t.glassBorderColor
-                : t.borderColor,
-            width: t.isBrutalist ? 2 : 1.15,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(t.buttonRadius),
-          ),
-        ),
-      ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(t.buttonRadius),
-          ),
-        ),
-      ),
-      chipTheme: ChipThemeData(
-        backgroundColor: t.glassEnabled && !t.isBrutalist
-            ? t.surfaceCard.withValues(alpha: isDark ? 0.62 : 0.76)
-            : t.surfaceCard,
-        selectedColor: t.buyActionColor,
-        side: BorderSide(
-          color: t.glassEnabled && !t.isBrutalist
-              ? t.glassBorderColor
-              : t.borderColor,
-          width: t.isBrutalist ? 1.5 : 1.0,
-        ),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
         ),
       ),
       snackBarTheme: SnackBarThemeData(

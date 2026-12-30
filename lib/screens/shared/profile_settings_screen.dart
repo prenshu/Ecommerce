@@ -1077,15 +1077,10 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                   runSpacing: 8,
                   children: GlassLevel.values
                       .map(
-                        (level) => LiquidTouchSurface(
-                          mode: LiquidTouchMode.pill,
-                          borderRadius: 20,
-                          enableHaptic: false,
-                          child: ChoiceChip(
-                            label: Text(level.label),
-                            selected: state.glassLevel == level,
-                            onSelected: (_) => state.setGlassLevel(level),
-                          ),
+                        (level) => ChoiceChip(
+                          label: Text(level.label),
+                          selected: state.glassLevel == level,
+                          onSelected: (_) => state.setGlassLevel(level),
                         ),
                       )
                       .toList(),
