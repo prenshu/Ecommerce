@@ -1332,4 +1332,82 @@ void main() {
       expect(tapped, 1);
     },
   );
+
+  testWidgets(
+    'AuthScreen organizes Shopper & Seller role switcher and 2-step Seller registration',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(
+        ChangeNotifierProvider(
+          create: (_) => AppState(enableFirebase: false),
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(StoreThemeStyle.softMinimalistClay, false),
+            home: const AuthScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Switch role to Seller
+      await tester.tap(find.text('Seller'));
+      await tester.pumpAndSettle();
+      expect(find.text('Continue with Google'), findsNothing);
+      expect(find.text('Seller Sign In'), findsOneWidget);
+      expect(find.text('Register Shop'), findsOneWidget);
+
+      // Open 2-step Register Shop wizard
+      await tester.tap(find.text('Register Shop'));
+      await tester.pumpAndSettle();
+      expect(find.text('Account'), findsOneWidget);
+      expect(find.text('Shop & Payout'), findsOneWidget);
+      expect(find.text('Owner Full Name'), findsOneWidget);
+
+      // Cannot advance with empty Step 1
+      final continueBtn = find.widgetWithText(
+        ElevatedButton,
+        'Continue to Shop Details',
+      );
+      await tester.ensureVisible(continueBtn);
+      await tester.tap(continueBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('Full name is required'), findsOneWidget);
+      expect(find.text('Business / Shop Name'), findsNothing);
+
+      // Fill Step 1 and advance to Step 2
+      final ownerField = find.widgetWithText(TextFormField, 'Owner Full Name');
+      await tester.ensureVisible(ownerField);
+      await tester.enterText(ownerField, 'Aarav Mehta');
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Seller Email Address'),
+        'aarav@shop.in',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Business Phone'),
+        '+91 98204 51729',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password'),
+        'StrongPass@1',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Confirm Password'),
+        'StrongPass@1',
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(continueBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(continueBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Business / Shop Name'), findsOneWidget);
+      expect(find.text('Submit Application'), findsOneWidget);
+
+      // Going back preserves Step 1 values
+      await tester.ensureVisible(find.text('Back'));
+      await tester.tap(find.text('Back'));
+      await tester.pumpAndSettle();
+      expect(find.text('Aarav Mehta'), findsOneWidget);
+      expect(find.text('aarav@shop.in'), findsOneWidget);
+    },
+  );
 }
