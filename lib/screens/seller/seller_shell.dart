@@ -1,4 +1,8 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -85,46 +89,61 @@ class _SellerShellState extends State<SellerShell> {
               child: PushNotificationOverlay(),
             ),
             Positioned(
-              left: 14,
-              right: 14,
-              bottom: 12,
+              left: 18,
+              right: 18,
+              bottom: 14,
               child: SafeArea(
-                child: GlassContainer(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                  borderRadius: 24,
-                  child: SlidingPillNavBar(
-                    selectedIndex: _tabIndex,
-                    onTap: _selectTab,
-                    iconSize: 20,
-                    labelFontSize: 10.5,
-                    items: const [
-                      NavPillItem(
-                        icon: Icons.storefront_outlined,
-                        activeIcon: Icons.storefront_rounded,
-                        label: 'Home',
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned.fill(
+                      child: GlassContainer(
+                        padding: EdgeInsets.zero,
+                        borderRadius: 999,
+                        enableBlur: true,
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? Colors.black.withValues(alpha: 0.36)
+                            : Colors.white.withValues(alpha: 0.58),
+                        child: const SizedBox.expand(),
                       ),
-                      NavPillItem(
-                        icon: Icons.inventory_2_outlined,
-                        activeIcon: Icons.inventory_2_rounded,
-                        label: 'Items',
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: SlidingPillNavBar(
+                        selectedIndex: _tabIndex,
+                        onTap: _selectTab,
+                        iconSize: 22,
+                        labelFontSize: 10.5,
+                        items: const [
+                          NavPillItem(
+                            icon: Icons.storefront_outlined,
+                            activeIcon: Icons.storefront_rounded,
+                            label: 'Home',
+                          ),
+                          NavPillItem(
+                            icon: Icons.inventory_2_outlined,
+                            activeIcon: Icons.inventory_2_rounded,
+                            label: 'Items',
+                          ),
+                          NavPillItem(
+                            icon: Icons.local_shipping_outlined,
+                            activeIcon: Icons.local_shipping_rounded,
+                            label: 'Orders',
+                          ),
+                          NavPillItem(
+                            icon: Icons.account_balance_wallet_outlined,
+                            activeIcon: Icons.account_balance_wallet_rounded,
+                            label: 'Earnings',
+                          ),
+                          NavPillItem(
+                            icon: Icons.settings_outlined,
+                            activeIcon: Icons.settings_rounded,
+                            label: 'Settings',
+                          ),
+                        ],
                       ),
-                      NavPillItem(
-                        icon: Icons.local_shipping_outlined,
-                        activeIcon: Icons.local_shipping_rounded,
-                        label: 'Orders',
-                      ),
-                      NavPillItem(
-                        icon: Icons.account_balance_wallet_outlined,
-                        activeIcon: Icons.account_balance_wallet_rounded,
-                        label: 'Earnings',
-                      ),
-                      NavPillItem(
-                        icon: Icons.settings_outlined,
-                        activeIcon: Icons.settings_rounded,
-                        label: 'Settings',
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -337,12 +356,70 @@ class _SellerProductsTabState extends State<_SellerProductsTab> {
           : '',
     );
     final stockCtrl = TextEditingController(text: '${existing?.stock ?? 10}');
-    final imgCtrl = TextEditingController(text: existing?.imageUrl ?? '');
     final variantsCtrl = TextEditingController(
       text: (existing?.variants ?? ['Standard']).join(', '),
     );
     String category = existing?.category ?? state.availableCategories.first;
+    final picker = ImagePicker();
+    const maxPhotos = 4;
+    const maxBase64Bytes = 220 * 1024;
+
+    // Unified photo list: either a local picked Base64 string (stored with
+    // `data:image/jpeg;base64,` prefix) or an existing photo ref when editing.
+    final photos = <String>[
+      if (existing?.localImageBase64 != null &&
+          existing!.localImageBase64!.isNotEmpty)
+        'data:image/jpeg;base64,${existing.localImageBase64}'
+      else if (existing != null && existing.imageUrl.trim().isNotEmpty)
+        existing.imageUrl.trim(),
+      if (existing != null)
+        ...existing.galleryUrls.where(
+          (u) => u.trim().isNotEmpty && u.trim() != existing.imageUrl.trim(),
+        ),
+    ].take(maxPhotos).toList();
+    String? photoError;
+    bool pickingPhoto = false;
+
     final key = GlobalKey<FormState>();
+
+    Future<void> addPickedFiles(
+      List<XFile> files,
+      StateSetter setModalState,
+      BuildContext sheetCtx,
+    ) async {
+      if (files.isEmpty) return;
+      final remaining = maxPhotos - photos.length;
+      if (remaining <= 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Maximum $maxPhotos photos allowed per product.'),
+          ),
+        );
+        return;
+      }
+      int skippedLarge = 0;
+      for (final file in files.take(remaining)) {
+        final bytes = await file.readAsBytes();
+        if (bytes.length > maxBase64Bytes) {
+          skippedLarge++;
+          continue;
+        }
+        photos.add('data:image/jpeg;base64,${base64Encode(bytes)}');
+      }
+      if (!sheetCtx.mounted) return;
+      setModalState(() {
+        if (photos.isNotEmpty) photoError = null;
+      });
+      if (skippedLarge > 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '$skippedLarge photo(s) skipped because they exceeded size limit.',
+            ),
+          ),
+        );
+      }
+    }
 
     await showModalBottomSheet<void>(
       context: context,
@@ -451,11 +528,266 @@ class _SellerProductsTabState extends State<_SellerProductsTab> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  TextFormField(
-                    controller: imgCtrl,
-                    decoration: const InputDecoration(labelText: 'Image URL'),
-                    validator: (v) => Validators.requiredField(v, 'Image URL'),
+                  const SizedBox(height: 10),
+                  // Seller Product Photos: Gallery & Camera ONLY (no URL input)
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: ctx.storeTokens.surfaceSubtle,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: photoError != null
+                            ? const Color(0xFFEF4444)
+                            : ctx.storeTokens.borderColor,
+                        width: photoError != null ? 1.4 : 1,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'Product Photos',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '${photos.length}/$maxPhotos',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: ctx.storeTokens.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        if (photos.isNotEmpty) ...[
+                          SizedBox(
+                            height: 84,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: photos.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(width: 8),
+                              itemBuilder: (_, idx) {
+                                final ref = photos[idx];
+                                Widget thumb;
+                                if (ref.startsWith('data:image')) {
+                                  final comma = ref.indexOf(',');
+                                  Uint8List? bytes;
+                                  if (comma != -1) {
+                                    try {
+                                      bytes = base64Decode(
+                                        ref.substring(comma + 1),
+                                      );
+                                    } catch (_) {}
+                                  }
+                                  thumb = bytes != null
+                                      ? Image.memory(bytes, fit: BoxFit.cover)
+                                      : const Icon(Icons.broken_image_outlined);
+                                } else {
+                                  thumb = ProductVisual.buildImageRef(
+                                    ref,
+                                    fit: BoxFit.cover,
+                                    borderRadius: 10,
+                                    fallback: const Icon(
+                                      Icons.broken_image_outlined,
+                                    ),
+                                  );
+                                }
+                                return Stack(
+                                  children: [
+                                    Container(
+                                      width: 84,
+                                      height: 84,
+                                      decoration: BoxDecoration(
+                                        color: ctx.storeTokens.productImageStage,
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: idx == 0
+                                              ? ctx.storeTokens.buyActionColor
+                                              : ctx.storeTokens.borderColor,
+                                          width: idx == 0 ? 1.8 : 1,
+                                        ),
+                                      ),
+                                      clipBehavior: Clip.antiAlias,
+                                      child: thumb,
+                                    ),
+                                    if (idx == 0)
+                                      Positioned(
+                                        left: 4,
+                                        bottom: 4,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 5,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color:
+                                                ctx.storeTokens.buyActionColor,
+                                            borderRadius:
+                                                BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            'Cover',
+                                            style: TextStyle(
+                                              fontSize: 9,
+                                              fontWeight: FontWeight.w800,
+                                              color: ctx.storeTokens
+                                                  .buyActionForeground,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    Positioned(
+                                      top: 2,
+                                      right: 2,
+                                      child: GestureDetector(
+                                        onTap: () => setModalState(() {
+                                          photos.removeAt(idx);
+                                        }),
+                                        child: Container(
+                                          padding: const EdgeInsets.all(2),
+                                          decoration: const BoxDecoration(
+                                            color: Colors.black87,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: const Icon(
+                                            Icons.close_rounded,
+                                            size: 13,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: (pickingPhoto ||
+                                        photos.length >= maxPhotos)
+                                    ? null
+                                    : () async {
+                                        setModalState(
+                                          () => pickingPhoto = true,
+                                        );
+                                        try {
+                                          final picked =
+                                              await picker.pickMultiImage(
+                                            maxWidth: 900,
+                                            maxHeight: 900,
+                                            imageQuality: 65,
+                                          );
+                                          if (!ctx.mounted) return;
+                                          await addPickedFiles(
+                                            picked,
+                                            setModalState,
+                                            ctx,
+                                          );
+                                        } catch (e) {
+                                          if (ctx.mounted) {
+                                            ScaffoldMessenger.of(ctx)
+                                                .showSnackBar(
+                                              SnackBar(
+                                                content: Text(
+                                                  'Could not open gallery: $e',
+                                                ),
+                                              ),
+                                            );
+                                          }
+                                        } finally {
+                                          if (ctx.mounted) {
+                                            setModalState(
+                                              () => pickingPhoto = false,
+                                            );
+                                          }
+                                        }
+                                      },
+                                icon: const Icon(
+                                  Icons.photo_library_outlined,
+                                  size: 17,
+                                ),
+                                label: const Text('Gallery'),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: (pickingPhoto ||
+                                        photos.length >= maxPhotos)
+                                    ? null
+                                    : () async {
+                                        setModalState(
+                                          () => pickingPhoto = true,
+                                        );
+                                        try {
+                                          final shot = await picker.pickImage(
+                                            source: ImageSource.camera,
+                                            maxWidth: 900,
+                                            maxHeight: 900,
+                                            imageQuality: 65,
+                                          );
+                                          if (shot != null && ctx.mounted) {
+                                            await addPickedFiles(
+                                              [shot],
+                                              setModalState,
+                                              ctx,
+                                            );
+                                          }
+                                        } catch (e) {
+                                          if (ctx.mounted) {
+                                            ScaffoldMessenger.of(ctx)
+                                                .showSnackBar(
+                                              SnackBar(
+                                                content: Text(
+                                                  'Could not open camera: $e',
+                                                ),
+                                              ),
+                                            );
+                                          }
+                                        } finally {
+                                          if (ctx.mounted) {
+                                            setModalState(
+                                              () => pickingPhoto = false,
+                                            );
+                                          }
+                                        }
+                                      },
+                                icon: const Icon(
+                                  Icons.photo_camera_outlined,
+                                  size: 17,
+                                ),
+                                label: const Text('Take Photo'),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (photoError != null) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            photoError!,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: Color(0xFFEF4444),
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 8),
                   TextFormField(
@@ -478,13 +810,38 @@ class _SellerProductsTabState extends State<_SellerProductsTab> {
                         ? 'Submit for Admin Approval'
                         : 'Save & Resubmit for Approval',
                     onPressed: () async {
-                      if (!(key.currentState?.validate() ?? false)) return;
+                      final formValid = key.currentState?.validate() ?? false;
+                      if (photos.isEmpty) {
+                        setModalState(
+                          () => photoError =
+                              'Please upload at least 1 product photo.',
+                        );
+                        return;
+                      }
+                      if (!formValid) return;
+
                       final messenger = ScaffoldMessenger.of(context);
                       final variants = variantsCtrl.text
                           .split(',')
                           .map((e) => e.trim())
                           .where((e) => e.isNotEmpty)
                           .toList();
+
+                      final firstRef = photos.first;
+                      String? coverBase64;
+                      String coverUrl = '';
+                      if (firstRef.startsWith('data:image')) {
+                        final comma = firstRef.indexOf(',');
+                        if (comma != -1) {
+                          coverBase64 = firstRef.substring(comma + 1);
+                        }
+                      } else {
+                        coverUrl = firstRef;
+                      }
+                      final extraGallery = photos.length > 1
+                          ? photos.sublist(1)
+                          : const <String>[];
+
                       final prod = Product(
                         id: existing?.id ??
                             'sp-${const Uuid().v4().substring(0, 8)}',
@@ -496,7 +853,9 @@ class _SellerProductsTabState extends State<_SellerProductsTab> {
                         originalPrice: origCtrl.text.trim().isNotEmpty
                             ? double.parse(origCtrl.text.trim())
                             : null,
-                        imageUrl: imgCtrl.text.trim(),
+                        imageUrl: coverUrl,
+                        localImageBase64: coverBase64,
+                        galleryUrls: extraGallery,
                         variants:
                             variants.isEmpty ? const ['Standard'] : variants,
                         stock: int.parse(stockCtrl.text.trim()),
@@ -530,7 +889,6 @@ class _SellerProductsTabState extends State<_SellerProductsTab> {
       priceCtrl.dispose();
       origCtrl.dispose();
       stockCtrl.dispose();
-      imgCtrl.dispose();
       variantsCtrl.dispose();
     });
   }

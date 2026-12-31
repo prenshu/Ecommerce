@@ -470,7 +470,7 @@ class SlidingPillNavBar extends StatefulWidget {
     required this.items,
     required this.selectedIndex,
     required this.onTap,
-    this.iconSize = 21,
+    this.iconSize = 23,
     this.labelFontSize = 10.5,
   });
 
@@ -487,17 +487,21 @@ class SlidingPillNavBar extends StatefulWidget {
 class _SlidingPillNavBarState extends State<SlidingPillNavBar>
     with TickerProviderStateMixin {
   late final AnimationController _glideCtrl;
-  late final AnimationController _touchCtrl;
+  late final AnimationController _liftCtrl;
   double _fromIndex = 0;
   double _toIndex = 0;
   bool _pointerActive = false;
-  double _dragPullX = 0.0;
+  bool _isDragging = false;
+  double _dragCenterX = 0.0;
   double _dragPullY = 0.0;
+  double _dragVelocityX = 0.0;
   double _slotW = 72.0;
+  double _barW = 360.0;
   Offset _touchLocal = Offset.zero;
   int? _activePointer;
   int _hoveredIndex = 0;
   int _downIndex = 0;
+  double _downX = 0.0;
   final ValueNotifier<int> _dragTick = ValueNotifier<int>(0);
 
   @override
@@ -508,10 +512,10 @@ class _SlidingPillNavBarState extends State<SlidingPillNavBar>
     _hoveredIndex = widget.selectedIndex;
     _glideCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 340),
+      duration: const Duration(milliseconds: 380),
       value: 1.0,
     );
-    _touchCtrl = AnimationController.unbounded(vsync: this, value: 0.0);
+    _liftCtrl = AnimationController.unbounded(vsync: this, value: 0.0);
   }
 
   @override
@@ -523,17 +527,40 @@ class _SlidingPillNavBarState extends State<SlidingPillNavBar>
       _toIndex = widget.selectedIndex.toDouble();
       _hoveredIndex = widget.selectedIndex;
       final distance = (_toIndex - _fromIndex).abs();
-      // Scale glide duration smoothly with distance so jumping 1 or 4 tabs always feels fluid
-      final ms = (280 + distance * 65).round().clamp(340, 520);
+      final ms = (300 + distance * 70).round().clamp(340, 540);
       _glideCtrl.duration = Duration(milliseconds: ms);
       _glideCtrl.forward(from: 0.0);
+      if (!_pointerActive) {
+        _pulseTapLift();
+      }
     }
+  }
+
+  Future<void> _pulseTapLift() async {
+    if (!mounted) return;
+    await _liftCtrl.animateWith(
+      SpringSimulation(
+        const SpringDescription(mass: 1.0, stiffness: 520.0, damping: 28.0),
+        _liftCtrl.value,
+        0.72,
+        0.0,
+      ),
+    );
+    if (!mounted || _pointerActive) return;
+    await _liftCtrl.animateWith(
+      SpringSimulation(
+        const SpringDescription(mass: 1.0, stiffness: 360.0, damping: 24.0),
+        _liftCtrl.value,
+        0.0,
+        0.0,
+      ),
+    );
   }
 
   @override
   void dispose() {
     _glideCtrl.dispose();
-    _touchCtrl.dispose();
+    _liftCtrl.dispose();
     _dragTick.dispose();
     super.dispose();
   }
@@ -547,16 +574,19 @@ class _SlidingPillNavBarState extends State<SlidingPillNavBar>
     if (_activePointer != null) return;
     _activePointer = e.pointer;
     _pointerActive = true;
+    _isDragging = false;
+    _downX = e.localPosition.dx;
     _touchLocal = e.localPosition;
     _hoveredIndex = (e.localPosition.dx / _slotW).floor().clamp(0, count - 1);
     _downIndex = _hoveredIndex;
-    _dragPullX = 0.0;
+    _dragCenterX = (_hoveredIndex + 0.5) * _slotW;
     _dragPullY = 0.0;
+    _dragVelocityX = 0.0;
     _dragTick.value++;
-    _touchCtrl.animateWith(
+    _liftCtrl.animateWith(
       SpringSimulation(
-        const SpringDescription(mass: 1.0, stiffness: 520.0, damping: 28.0),
-        _touchCtrl.value,
+        const SpringDescription(mass: 1.0, stiffness: 480.0, damping: 26.0),
+        _liftCtrl.value,
         1.0,
         0.0,
       ),
@@ -565,70 +595,161 @@ class _SlidingPillNavBarState extends State<SlidingPillNavBar>
 
   void _onPointerMove(PointerMoveEvent e, int count) {
     if (e.pointer != _activePointer) return;
+    final prevX = _touchLocal.dx;
     _touchLocal = e.localPosition;
+    final dxMove = e.localPosition.dx - prevX;
+    _dragVelocityX = (_dragVelocityX * 0.65 + dxMove * 0.35).clamp(-18.0, 18.0);
+    if ((e.localPosition.dx - _downX).abs() > 6.0) {
+      _isDragging = true;
+    }
+
+    // Smoothly track finger across the entire capsule with gentle edge bounds
+    final minX = _slotW * 0.44;
+    final maxX = _barW - _slotW * 0.44;
+    final rawClamped = e.localPosition.dx.clamp(minX, maxX);
+    final overflow = e.localPosition.dx - rawClamped;
+    _dragCenterX = rawClamped + _elastic(overflow, 8.0, 26.0);
+    _dragPullY = _elastic(e.localPosition.dy - 28.0, 2.5, 30.0);
+
     final idx = (e.localPosition.dx / _slotW).floor().clamp(0, count - 1);
-    final slotCenter = (idx + 0.5) * _slotW;
-    _dragPullX = _elastic(e.localPosition.dx - slotCenter, 9.0, 26.0);
-    _dragPullY = _elastic(e.localPosition.dy - 26.0, 5.5, 22.0);
     if (idx != _hoveredIndex) {
       _hoveredIndex = idx;
       HapticFeedback.selectionClick();
-      final t = Curves.easeInOutCubic.transform(_glideCtrl.value);
-      _fromIndex = _fromIndex + (_toIndex - _fromIndex) * t;
-      _toIndex = idx.toDouble();
-      _glideCtrl.duration = const Duration(milliseconds: 220);
-      _glideCtrl.forward(from: 0.0);
     }
     _dragTick.value++;
   }
 
   void _onPointerEnd(int pointer, {bool commit = true, int count = 5}) {
     if (pointer != _activePointer) return;
+    final targetIdx = _hoveredIndex.clamp(0, count - 1);
+    final draggedToOther = _isDragging && targetIdx != _downIndex;
+    final releaseCenter = _dragCenterX;
+    final releaseIdx = (releaseCenter / _slotW - 0.5).clamp(0.0, (count - 1).toDouble());
+
     _activePointer = null;
     _pointerActive = false;
-    final targetIdx = _hoveredIndex.clamp(0, count - 1);
-    final draggedToOther = targetIdx != _downIndex;
-    _dragPullX = 0.0;
+    _isDragging = false;
     _dragPullY = 0.0;
-    _touchCtrl.animateWith(
+    _dragVelocityX = 0.0;
+
+    // Glide cleanly from where the user lifted their finger onto the target tab
+    _fromIndex = releaseIdx;
+    _toIndex = targetIdx.toDouble();
+    _glideCtrl.duration = const Duration(milliseconds: 280);
+    _glideCtrl.forward(from: 0.0);
+
+    _liftCtrl.animateWith(
       SpringSimulation(
-        const SpringDescription(mass: 1.0, stiffness: 420.0, damping: 21.0),
-        _touchCtrl.value,
+        const SpringDescription(mass: 1.0, stiffness: 360.0, damping: 23.0),
+        _liftCtrl.value,
         0.0,
-        -0.4,
+        -0.3,
       ),
     );
     _dragTick.value++;
+
     if (commit && draggedToOther && targetIdx != widget.selectedIndex) {
       widget.onTap(targetIdx);
     }
   }
 
+  Widget _buildTabRow({
+    required BuildContext context,
+    required StoreThemeTokens tokens,
+    required int count,
+    required bool magnifiedLayer,
+    required double lift,
+  }) {
+    return Row(
+      children: List.generate(count, (i) {
+        final item = widget.items[i];
+        final isActiveSlot = _pointerActive
+            ? i == _hoveredIndex
+            : i == widget.selectedIndex;
+
+        final Color fg;
+        if (magnifiedLayer) {
+          // Exact iOS 26 App Store look: active icon & label ALWAYS use
+          // SnapMart's exact accent color (`buyActionColor`) inside the
+          // translucent glass capsule (rest & while dragging).
+          fg = tokens.buyActionColor;
+        } else {
+          // Crisp high-contrast inactive icons/labels (matches reference white on dark)
+          fg = tokens.textPrimary.withValues(alpha: 0.90);
+        }
+
+        final iconData = (magnifiedLayer || isActiveSlot)
+            ? item.activeIcon
+            : item.icon;
+        final fontWeight = (magnifiedLayer || isActiveSlot)
+            ? FontWeight.w800
+            : FontWeight.w600;
+
+        final content = Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _BadgeDotWrapper(
+                count: item.badgeCount,
+                child: Icon(iconData, size: widget.iconSize, color: fg),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                item.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: widget.labelFontSize,
+                  fontWeight: fontWeight,
+                  color: fg,
+                ),
+              ),
+            ],
+          ),
+        );
+
+        if (magnifiedLayer) {
+          return Expanded(child: IgnorePointer(child: content));
+        }
+        return Expanded(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              if (i != widget.selectedIndex) {
+                HapticFeedback.selectionClick();
+              }
+              widget.onTap(i);
+            },
+            child: content,
+          ),
+        );
+      }),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.storeTokens;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final count = widget.items.length;
-    final merged = Listenable.merge([_glideCtrl, _touchCtrl, _dragTick]);
+    final merged = Listenable.merge([_glideCtrl, _liftCtrl, _dragTick]);
 
     return RepaintBoundary(
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final slotW = constraints.maxWidth / count;
+          final barW = constraints.maxWidth;
+          final slotW = barW / count;
+          _barW = barW;
           _slotW = slotW;
-          const barHeight = 52.0;
-          const vPad = 2.0;
-          final basePillW = slotW - 4;
-          const pillH = barHeight - vPad * 2;
+          const barHeight = 56.0;
+          const baseVPad = 2.0;
 
-          final pillBase = DecoratedBox(
-            decoration: BoxDecoration(
-              color: tokens.buyActionColor,
-              borderRadius: BorderRadius.circular(18),
-              border: tokens.isBrutalist
-                  ? Border.all(color: tokens.borderColor, width: 1.5)
-                  : null,
-            ),
-            child: const SizedBox.expand(),
+          final baseRow = _buildTabRow(
+            context: context,
+            tokens: tokens,
+            count: count,
+            magnifiedLayer: false,
+            lift: 0.0,
           );
 
           return Listener(
@@ -643,117 +764,155 @@ class _SlidingPillNavBarState extends State<SlidingPillNavBar>
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  // Pure GPU Transform-composited gliding liquid pill with stretch & magnetic follow
                   AnimatedBuilder(
                     animation: merged,
-                    child: pillBase,
-                    builder: (_, child) {
+                    child: baseRow,
+                    builder: (_, cachedBaseRow) {
                       final eased = Curves.easeInOutCubic.transform(_glideCtrl.value);
-                      final current = _fromIndex + (_toIndex - _fromIndex) * eased;
+                      final animIdx = _fromIndex + (_toIndex - _fromIndex) * eased;
+                      final centerX = _pointerActive && _isDragging
+                          ? _dragCenterX
+                          : (animIdx + 0.5) * slotW;
+                      final liftRaw = _liftCtrl.value;
+                      final lift = liftRaw.clamp(0.0, 1.0);
                       final pulse = math.sin(_glideCtrl.value * math.pi);
-                      final distance = (_toIndex - _fromIndex).abs().clamp(0.0, 4.0);
-                      final touch = _touchCtrl.value;
-                      final touchClamped = touch.clamp(0.0, 1.0);
-                      final pullNormX = (_dragPullX.abs() / 9.0).clamp(0.0, 1.0);
-                      final pullNormY = (_dragPullY.abs() / 5.5).clamp(0.0, 1.0);
+                      final velStretch =
+                          (_dragVelocityX.abs() / 18.0).clamp(0.0, 1.0);
+                      final stretchX =
+                          1.0 + (pulse * 0.14 + velStretch * 0.12) * (0.4 + 0.6 * lift);
 
-                      final pressScale = 1.0 + touch * 0.085;
-                      final stretchX = (1.0 +
-                              pulse * (0.14 + 0.04 * distance).clamp(0.0, 0.28) +
-                              pullNormX * 0.10 * touchClamped -
-                              pullNormY * 0.04 * touchClamped) *
-                          pressScale;
-                      final squashY = (1.0 -
-                              pulse * 0.12 +
-                              pullNormY * 0.10 * touchClamped -
-                              pullNormX * 0.04 * touchClamped) *
-                          pressScale;
+                      final baseW = slotW;
+                      final baseH = barHeight - baseVPad * 2;
+                      final lensW = ((baseW + 22.0 * liftRaw) * stretchX)
+                          .clamp(baseW - 4.0, baseW + 48.0);
+                      final lensH = (baseH + 14.0 * liftRaw)
+                          .clamp(baseH - 2.0, baseH + 20.0);
+                      final lensLeft = centerX - lensW / 2;
+                      final lensTop = (barHeight - lensH) / 2 + _dragPullY * lift;
+                      final lensRadius = lensH / 2;
+                      final lensRect = Rect.fromLTWH(
+                        lensLeft,
+                        lensTop,
+                        lensW,
+                        lensH,
+                      );
 
-                      final x = current * slotW + 2.0 + _dragPullX * touchClamped;
-                      final y = vPad + _dragPullY * touchClamped;
-                      final pillLocalX = (_touchLocal.dx - x).clamp(0.0, basePillW);
-                      final pillLocalY = (_touchLocal.dy - y).clamp(0.0, pillH);
+                      // Subtle, crisp optical magnification (keeps labels aligned!)
+                      final mag = 1.0 + 0.13 * lift;
 
-                      return Transform.translate(
-                        offset: Offset(x, y),
-                        child: SizedBox(
-                          width: basePillW,
-                          height: pillH,
-                          child: Transform.scale(
-                            scaleX: stretchX.clamp(0.85, 1.40),
-                            scaleY: squashY.clamp(0.85, 1.25),
-                            child: CustomPaint(
-                              foregroundPainter: touchClamped > 0.01
-                                  ? _LiquidSpecularPainter(
-                                      intensity: touchClamped,
-                                      localPosition: Offset(pillLocalX, pillLocalY),
-                                      radius: 18,
-                                      isDark: true,
-                                      tint: Colors.white,
-                                    )
-                                  : null,
-                              child: child,
+                      // Exact iOS 26 App Store translucent active capsule:
+                      // Base row is cut out beneath the lens so icons NEVER double-ghost!
+                      final restingFill = isDark
+                          ? Colors.black.withValues(alpha: 0.36)
+                          : tokens.textPrimary.withValues(alpha: 0.08);
+                      final glassFill = isDark
+                          ? Colors.white.withValues(alpha: 0.16)
+                          : Colors.white.withValues(alpha: 0.60);
+                      final fillColor = Color.lerp(restingFill, glassFill, lift)!;
+
+                      final magnifiedRow = _buildTabRow(
+                        context: context,
+                        tokens: tokens,
+                        count: count,
+                        magnifiedLayer: true,
+                        lift: lift,
+                      );
+
+                      return Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          // 1. Base row cleanly CUT OUT under the lens (zero ghosting/overlap!)
+                          Positioned.fill(
+                            child: ClipPath(
+                              clipper: _OutsideLensClipper(
+                                lensRect: lensRect,
+                                radius: lensRadius,
+                              ),
+                              child: cachedBaseRow,
                             ),
                           ),
-                        ),
-                      );
-                    },
-                  ),
-                  // Fixed-slot tab buttons (zero layout shift on tap!)
-                  Row(
-                    children: List.generate(count, (i) {
-                      final item = widget.items[i];
-                      final selected = _pointerActive
-                          ? i == _hoveredIndex
-                          : i == widget.selectedIndex;
-                      final fg =
-                          selected ? tokens.buyActionForeground : tokens.textMuted;
-
-                      return Expanded(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () {
-                            if (i != widget.selectedIndex) {
-                              HapticFeedback.selectionClick();
-                            }
-                            widget.onTap(i);
-                          },
-                          child: Center(
-                            child: AnimatedScale(
-                              scale: selected ? 1.06 : 0.96,
-                              duration: const Duration(milliseconds: 180),
-                              curve: Curves.easeOutCubic,
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _BadgeDotWrapper(
-                                    count: item.badgeCount,
-                                    child: Icon(
-                                      selected ? item.activeIcon : item.icon,
-                                      size: widget.iconSize,
-                                      color: fg,
+                          // 2. Floating iOS 26 Liquid Glass Magnifying Lens Pill
+                          Positioned(
+                            left: lensLeft,
+                            top: lensTop,
+                            width: lensW,
+                            height: lensH,
+                            child: IgnorePointer(
+                              child: ExcludeSemantics(
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    borderRadius:
+                                        BorderRadius.circular(lensRadius),
+                                    boxShadow: lift > 0.02
+                                        ? [
+                                            BoxShadow(
+                                              color: Colors.black.withValues(
+                                                alpha:
+                                                    (isDark ? 0.42 : 0.16) *
+                                                        lift,
+                                              ),
+                                              blurRadius: 18 * lift,
+                                              spreadRadius: -2,
+                                              offset: Offset(0, 6 * lift),
+                                            ),
+                                          ]
+                                        : null,
+                                  ),
+                                  child: ClipRRect(
+                                    borderRadius:
+                                        BorderRadius.circular(lensRadius),
+                                    child: CustomPaint(
+                                      foregroundPainter:
+                                          _LiquidGlassLensPainter(
+                                        radius: lensRadius,
+                                        intensity: 0.28 + 0.72 * lift,
+                                        isDark: isDark,
+                                      ),
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          color: fillColor,
+                                          borderRadius: BorderRadius.circular(
+                                            lensRadius,
+                                          ),
+                                          border: tokens.isBrutalist
+                                              ? Border.all(
+                                                  color: tokens.borderColor,
+                                                  width: 1.5,
+                                                )
+                                              : null,
+                                        ),
+                                        child: OverflowBox(
+                                          maxWidth: barW,
+                                          minWidth: barW,
+                                          maxHeight: barHeight,
+                                          minHeight: barHeight,
+                                          alignment: Alignment.center,
+                                          child: Transform.scale(
+                                            scale: mag,
+                                            alignment: Alignment.center,
+                                            child: Transform.translate(
+                                              offset: Offset(
+                                                barW / 2 - centerX,
+                                                0,
+                                              ),
+                                              child: SizedBox(
+                                                width: barW,
+                                                height: barHeight,
+                                                child: magnifiedRow,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
                                     ),
                                   ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    item.label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: widget.labelFontSize,
-                                      fontWeight: selected
-                                          ? FontWeight.w800
-                                          : FontWeight.w600,
-                                      color: fg,
-                                    ),
-                                  ),
-                                ],
+                                ),
                               ),
                             ),
                           ),
-                        ),
+                        ],
                       );
-                    }),
+                    },
                   ),
                 ],
               ),
@@ -763,6 +922,100 @@ class _SlidingPillNavBarState extends State<SlidingPillNavBar>
       ),
     );
   }
+}
+
+/// Clips everything EXCEPT the floating Liquid Glass lens oval so base
+/// icons never ghost or double-overlap underneath the magnified glass pill.
+class _OutsideLensClipper extends CustomClipper<Path> {
+  const _OutsideLensClipper({
+    required this.lensRect,
+    required this.radius,
+  });
+
+  final Rect lensRect;
+  final double radius;
+
+  @override
+  Path getClip(Size size) {
+    final outer = Rect.fromLTRB(-24, -24, size.width + 24, size.height + 24);
+    final clampedR = radius.clamp(0.0, math.min(lensRect.width, lensRect.height) / 2);
+    return Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(outer)
+      ..addRRect(RRect.fromRectAndRadius(lensRect, Radius.circular(clampedR)));
+  }
+
+  @override
+  bool shouldReclip(covariant _OutsideLensClipper oldClipper) =>
+      oldClipper.lensRect != lensRect || oldClipper.radius != radius;
+}
+
+/// Paints the curved specular glass lip & soft edge sheen on the floating
+/// iOS 26-style Liquid Glass tab lens (no BackdropFilter, locked 120fps).
+class _LiquidGlassLensPainter extends CustomPainter {
+  const _LiquidGlassLensPainter({
+    required this.radius,
+    required this.intensity,
+    required this.isDark,
+  });
+
+  final double radius;
+  final double intensity;
+  final bool isDark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0 || intensity <= 0.01) return;
+    final rect = Offset.zero & size;
+    final clampedR = radius.clamp(0.0, math.min(size.width, size.height) / 2);
+    final insetRect = rect.deflate(0.9);
+    final insetRRect = RRect.fromRectAndRadius(
+      insetRect,
+      Radius.circular(math.max(0.0, clampedR - 0.9)),
+    );
+
+    // Subtle curved inner glass reflection gradient (top & bottom sheen)
+    canvas.drawRRect(
+      insetRRect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: const [0.0, 0.24, 0.72, 1.0],
+          colors: [
+            Colors.white.withValues(alpha: (isDark ? 0.26 : 0.56) * intensity),
+            Colors.white.withValues(alpha: 0.0),
+            Colors.white.withValues(alpha: 0.0),
+            Colors.white.withValues(alpha: (isDark ? 0.14 : 0.28) * intensity),
+          ],
+        ).createShader(rect),
+    );
+
+    // Crisp luminous outer glass rim (top-left brightest -> soft bottom bounce)
+    canvas.drawRRect(
+      insetRRect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          stops: const [0.0, 0.35, 0.65, 1.0],
+          colors: [
+            Colors.white.withValues(alpha: (isDark ? 0.85 : 0.96) * intensity),
+            Colors.white.withValues(alpha: (isDark ? 0.20 : 0.35) * intensity),
+            Colors.white.withValues(alpha: (isDark ? 0.16 : 0.30) * intensity),
+            Colors.white.withValues(alpha: (isDark ? 0.62 : 0.82) * intensity),
+          ],
+        ).createShader(insetRect),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _LiquidGlassLensPainter oldDelegate) =>
+      oldDelegate.radius != radius ||
+      oldDelegate.intensity != intensity ||
+      oldDelegate.isDark != isDark;
 }
 
 class _BadgeDotWrapper extends StatelessWidget {

@@ -478,7 +478,10 @@ class Product {
   List<String> get allGalleryUrls {
     final seen = <String>{};
     final out = <String>[];
-    for (final u in [imageUrl, ...galleryUrls]) {
+    final localCover = (localImageBase64 != null && localImageBase64!.trim().isNotEmpty)
+        ? 'data:image/jpeg;base64,${localImageBase64!.trim()}'
+        : '';
+    for (final u in [if (localCover.isNotEmpty) localCover, imageUrl, ...galleryUrls]) {
       final trimmed = u.trim();
       if (trimmed.isNotEmpty && seen.add(trimmed)) {
         out.add(trimmed);

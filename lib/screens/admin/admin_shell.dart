@@ -102,46 +102,61 @@ class _AdminShellState extends State<AdminShell> {
             child: PushNotificationOverlay(),
           ),
           Positioned(
-            left: 14,
-            right: 14,
-            bottom: 12,
+            left: 18,
+            right: 18,
+            bottom: 14,
             child: SafeArea(
-              child: GlassContainer(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                borderRadius: 24,
-                child: SlidingPillNavBar(
-                  selectedIndex: _tabIndex,
-                  onTap: _selectTab,
-                  iconSize: 20,
-                  labelFontSize: 10.5,
-                  items: const [
-                    NavPillItem(
-                      icon: Icons.dashboard_outlined,
-                      activeIcon: Icons.dashboard_rounded,
-                      label: 'Home',
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned.fill(
+                    child: GlassContainer(
+                      padding: EdgeInsets.zero,
+                      borderRadius: 999,
+                      enableBlur: true,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? Colors.black.withValues(alpha: 0.36)
+                          : Colors.white.withValues(alpha: 0.58),
+                      child: const SizedBox.expand(),
                     ),
-                    NavPillItem(
-                      icon: Icons.inventory_2_outlined,
-                      activeIcon: Icons.inventory_2_rounded,
-                      label: 'Items',
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: SlidingPillNavBar(
+                      selectedIndex: _tabIndex,
+                      onTap: _selectTab,
+                      iconSize: 22,
+                      labelFontSize: 10.5,
+                      items: const [
+                        NavPillItem(
+                          icon: Icons.dashboard_outlined,
+                          activeIcon: Icons.dashboard_rounded,
+                          label: 'Home',
+                        ),
+                        NavPillItem(
+                          icon: Icons.inventory_2_outlined,
+                          activeIcon: Icons.inventory_2_rounded,
+                          label: 'Items',
+                        ),
+                        NavPillItem(
+                          icon: Icons.local_shipping_outlined,
+                          activeIcon: Icons.local_shipping_rounded,
+                          label: 'Orders',
+                        ),
+                        NavPillItem(
+                          icon: Icons.campaign_outlined,
+                          activeIcon: Icons.campaign_rounded,
+                          label: 'Growth',
+                        ),
+                        NavPillItem(
+                          icon: Icons.settings_outlined,
+                          activeIcon: Icons.settings_rounded,
+                          label: 'Settings',
+                        ),
+                      ],
                     ),
-                    NavPillItem(
-                      icon: Icons.local_shipping_outlined,
-                      activeIcon: Icons.local_shipping_rounded,
-                      label: 'Orders',
-                    ),
-                    NavPillItem(
-                      icon: Icons.campaign_outlined,
-                      activeIcon: Icons.campaign_rounded,
-                      label: 'Growth',
-                    ),
-                    NavPillItem(
-                      icon: Icons.settings_outlined,
-                      activeIcon: Icons.settings_rounded,
-                      label: 'Settings',
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),

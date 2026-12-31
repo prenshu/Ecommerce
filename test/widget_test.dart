@@ -1149,11 +1149,11 @@ void main() {
       await tester.pumpAndSettle();
 
       // Home -> Wishlist -> Profile
-      await tester.tap(find.text('Wishlist'));
+      await tester.tap(find.text('Wishlist').first);
       await tester.pumpAndSettle();
       expect(find.text('Saved Wishlist'), findsOneWidget);
 
-      await tester.tap(find.text('Profile'));
+      await tester.tap(find.text('Profile').first);
       await tester.pumpAndSettle();
       expect(find.text('Appearance & Theme Studio'), findsOneWidget);
 
@@ -1525,6 +1525,75 @@ void main() {
         state.pushWorkerUrl,
         'https://snapmart-push-worker.example.workers.dev',
       );
+    },
+  );
+
+  testWidgets(
+    'SlidingPillNavBar lifts Liquid Glass lens on drag, switches tab on release, and settles flush',
+    (tester) async {
+      var selected = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.buildTheme(StoreThemeStyle.softMinimalistClay, false),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 350,
+                child: StatefulBuilder(
+                  builder: (ctx, setState) => SlidingPillNavBar(
+                    selectedIndex: selected,
+                    onTap: (i) => setState(() => selected = i),
+                    items: const [
+                      NavPillItem(
+                        icon: Icons.home_outlined,
+                        activeIcon: Icons.home_rounded,
+                        label: 'Home',
+                      ),
+                      NavPillItem(
+                        icon: Icons.search_rounded,
+                        activeIcon: Icons.search_rounded,
+                        label: 'Search',
+                      ),
+                      NavPillItem(
+                        icon: Icons.local_shipping_outlined,
+                        activeIcon: Icons.local_shipping_rounded,
+                        label: 'Orders',
+                      ),
+                      NavPillItem(
+                        icon: Icons.favorite_border_rounded,
+                        activeIcon: Icons.favorite_rounded,
+                        label: 'Wishlist',
+                      ),
+                      NavPillItem(
+                        icon: Icons.person_outline_rounded,
+                        activeIcon: Icons.person_rounded,
+                        label: 'Profile',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final barRect = tester.getRect(find.byType(SlidingPillNavBar));
+      final start = Offset(barRect.left + 35, barRect.center.dy); // Home
+      final g = await tester.startGesture(start);
+      await tester.pump(const Duration(milliseconds: 120));
+      await g.moveBy(const Offset(140, 0)); // Drag to Orders (index 2)
+      await tester.pump(const Duration(milliseconds: 120));
+      await g.up();
+      await tester.pumpAndSettle();
+
+      expect(selected, 2);
+
+      // Direct tap on Profile (index 4) still switches cleanly
+      await tester.tap(find.text('Profile').first);
+      await tester.pumpAndSettle();
+      expect(selected, 4);
     },
   );
 }

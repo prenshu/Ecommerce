@@ -347,47 +347,61 @@ class _UserShellState extends State<UserShell> {
           // Floating Glassmorphic Bottom Navigation Bar with Gliding Pill
           Positioned(
             key: const ValueKey('user-bottom-nav'),
-            left: 14,
-            right: 14,
-            bottom: 12,
+            left: 18,
+            right: 18,
+            bottom: 14,
             child: SafeArea(
-              child: GlassContainer(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                borderRadius: 24,
-                enableBlur: true,
-                child: SlidingPillNavBar(
-                  key: const ValueKey('user-sliding-nav'),
-                  selectedIndex: _tabIndex,
-                  onTap: (i) => _selectTab(i, resetSearchModes: true),
-                  items: [
-                    const NavPillItem(
-                      icon: Icons.home_outlined,
-                      activeIcon: Icons.home_rounded,
-                      label: 'Home',
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned.fill(
+                    child: GlassContainer(
+                      padding: EdgeInsets.zero,
+                      borderRadius: 999,
+                      enableBlur: true,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? Colors.black.withValues(alpha: 0.36)
+                          : Colors.white.withValues(alpha: 0.58),
+                      child: const SizedBox.expand(),
                     ),
-                    const NavPillItem(
-                      icon: Icons.search_rounded,
-                      activeIcon: Icons.search_rounded,
-                      label: 'Search',
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: SlidingPillNavBar(
+                      key: const ValueKey('user-sliding-nav'),
+                      selectedIndex: _tabIndex,
+                      onTap: (i) => _selectTab(i, resetSearchModes: true),
+                      items: [
+                        const NavPillItem(
+                          icon: Icons.home_outlined,
+                          activeIcon: Icons.home_rounded,
+                          label: 'Home',
+                        ),
+                        const NavPillItem(
+                          icon: Icons.search_rounded,
+                          activeIcon: Icons.search_rounded,
+                          label: 'Search',
+                        ),
+                        const NavPillItem(
+                          icon: Icons.local_shipping_outlined,
+                          activeIcon: Icons.local_shipping_rounded,
+                          label: 'Orders',
+                        ),
+                        NavPillItem(
+                          icon: Icons.favorite_border_rounded,
+                          activeIcon: Icons.favorite_rounded,
+                          label: 'Wishlist',
+                          badgeCount: shellData.wishlistCount,
+                        ),
+                        const NavPillItem(
+                          icon: Icons.person_outline_rounded,
+                          activeIcon: Icons.person_rounded,
+                          label: 'Profile',
+                        ),
+                      ],
                     ),
-                    const NavPillItem(
-                      icon: Icons.local_shipping_outlined,
-                      activeIcon: Icons.local_shipping_rounded,
-                      label: 'Orders',
-                    ),
-                    NavPillItem(
-                      icon: Icons.favorite_border_rounded,
-                      activeIcon: Icons.favorite_rounded,
-                      label: 'Wishlist',
-                      badgeCount: shellData.wishlistCount,
-                    ),
-                    const NavPillItem(
-                      icon: Icons.person_outline_rounded,
-                      activeIcon: Icons.person_rounded,
-                      label: 'Profile',
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
