@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:app_links/app_links.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'screens/admin/admin_shell.dart';
@@ -8,12 +10,18 @@ import 'screens/seller/seller_pending_screen.dart';
 import 'screens/seller/seller_shell.dart';
 import 'screens/user/user_shell.dart';
 import 'services/app_state.dart';
+import 'services/push_service.dart';
 import 'theme/app_theme.dart';
 import 'widgets/common_widgets.dart';
 import 'widgets/motion_kit.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  if (!kIsWeb) {
+    try {
+      FirebaseMessaging.onBackgroundMessage(snapMartBackgroundMessageHandler);
+    } catch (_) {}
+  }
   runApp(const EcommerceApp());
 }
 

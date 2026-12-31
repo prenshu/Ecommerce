@@ -2527,136 +2527,28 @@ class _FlyingArcItemState extends State<_FlyingArcItem>
 }
 
 // ============================================================================
-// #4: ZERO-JANK 120FPS SATIN VEIL THEME TRANSITION
+// #4: INSTANT CRISP 120FPS THEME SWITCH
 // ============================================================================
 
-/// Wraps the root MaterialApp child to perform an effortlessly smooth 2-phase
-/// theme switch:
-///  1. Fades a single destination-colored GPU veil over the untouched screen
-///     (110ms, zero tree rebuilds, zero BackdropFilter re-blurs).
-///  2. Swaps the theme cleanly in ONE single frame behind the veil (eliminating
-///     grey-on-grey text mud and 40-frame AnimatedTheme thrashing).
-///  3. Gently lifts the veil (280ms) to reveal the crisp new theme.
-class ThemeRevealScope extends StatefulWidget {
+/// Zero-overhead theme toggle scope. Fires a crisp haptic tick and swaps the
+/// theme immediately in ONE frame (zero black/white flash, zero screenshot
+/// readback, zero offscreen saveLayer, keeps Ultra glass intact).
+class ThemeRevealScope extends StatelessWidget {
   const ThemeRevealScope({super.key, required this.child});
 
   final Widget child;
 
-  static _ThemeRevealScopeState? _active;
-
-  /// Triggers a crisp haptic tick and transitions cleanly to the next theme.
   static Future<void> toggleWithReveal({
     BuildContext? originContext,
     required Future<void> Function() toggleTheme,
     Color? targetColor,
   }) async {
-    final state = _active;
-    if (state == null || !state.mounted) {
-      await toggleTheme();
-      return;
-    }
-    await state._startVeil(toggleTheme: toggleTheme, targetColor: targetColor);
-  }
-
-  @override
-  State<ThemeRevealScope> createState() => _ThemeRevealScopeState();
-}
-
-class _ThemeRevealScopeState extends State<ThemeRevealScope>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-  Color _veilColor = const Color(0xFF141210);
-  bool _busy = false;
-  bool _visible = false;
-
-  @override
-  void initState() {
-    super.initState();
-    ThemeRevealScope._active = this;
-    _ctrl = AnimationController(vsync: this, value: 0.0);
-  }
-
-  @override
-  void dispose() {
-    if (identical(ThemeRevealScope._active, this)) {
-      ThemeRevealScope._active = null;
-    }
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _startVeil({
-    required Future<void> Function() toggleTheme,
-    Color? targetColor,
-  }) async {
-    if (_busy) return;
-    _busy = true;
-
-    final tokens = context.storeTokens;
-    final currentlyDark = Theme.of(context).brightness == Brightness.dark;
-    final nextColor = targetColor ??
-        AppTheme.tokensFor(
-          tokens.style,
-          !currentlyDark,
-          glassLevel: tokens.glassLevel,
-        ).background;
-
     HapticFeedback.selectionClick();
-    setState(() {
-      _veilColor = nextColor;
-      _visible = true;
-    });
-
-    try {
-      // Phase 1: Softly veil current theme (110ms — single GPU alpha quad!)
-      _ctrl.duration = const Duration(milliseconds: 110);
-      await _ctrl.animateTo(1.0, curve: Curves.easeInCubic);
-      if (!mounted) return;
-
-      // Single crisp frame theme swap behind the veil (zero mid-lerp mud!)
-      await toggleTheme();
-      await WidgetsBinding.instance.endOfFrame;
-      if (!mounted) return;
-
-      // Phase 2: Effortlessly lift veil to reveal the sharp new theme (280ms)
-      _ctrl.duration = const Duration(milliseconds: 280);
-      await _ctrl.animateTo(0.0, curve: Curves.easeOutCubic);
-    } catch (_) {
-      // Never get stuck veiled if interrupted
-    } finally {
-      _busy = false;
-      if (mounted) {
-        setState(() => _visible = false);
-      }
-    }
+    await toggleTheme();
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        widget.child,
-        if (_visible)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: RepaintBoundary(
-                child: AnimatedBuilder(
-                  animation: _ctrl,
-                  builder: (_, _) {
-                    final a = _ctrl.value.clamp(0.0, 1.0);
-                    if (a <= 0.005) return const SizedBox.shrink();
-                    return ColoredBox(
-                      color: _veilColor.withValues(alpha: a),
-                    );
-                  },
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => child;
 }
 
 // ============================================================================

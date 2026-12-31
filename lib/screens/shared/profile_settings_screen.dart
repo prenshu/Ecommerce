@@ -452,6 +452,120 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
     );
   }
 
+  Future<void> _editPushWorkerModal(AppState state) async {
+    final urlCtrl = TextEditingController(text: state.pushWorkerUrl);
+    final secretCtrl = TextEditingController(text: state.pushSharedSecret);
+    bool saving = false;
+    bool testing = false;
+    String? statusMsg;
+    bool statusOk = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Real Push Notifications (FCM)'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Connect your free Cloudflare Worker URL (see push_worker/README.md) to deliver background & killed-app notifications on Firebase Spark plan:',
+                  style: TextStyle(fontSize: 12.5),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: urlCtrl,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(
+                    labelText: 'Cloudflare Worker URL',
+                    hintText: 'https://snapmart-push-worker.you.workers.dev',
+                    prefixIcon: Icon(Icons.cloud_outlined),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: secretCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Shared Secret (X-SnapMart-Secret)',
+                    prefixIcon: Icon(Icons.key_outlined),
+                  ),
+                ),
+                if (statusMsg != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    statusMsg!,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: statusOk
+                          ? const Color(0xFF10B981)
+                          : const Color(0xFFEF4444),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: (saving || testing) ? null : () => Navigator.pop(ctx),
+              child: const Text('Close'),
+            ),
+            OutlinedButton(
+              onPressed: (saving || testing)
+                  ? null
+                  : () async {
+                      setDialogState(() {
+                        testing = true;
+                        statusMsg = null;
+                      });
+                      await state.updatePushWorkerSettings(
+                        workerUrl: urlCtrl.text,
+                        sharedSecret: secretCtrl.text,
+                      );
+                      final err = await state.sendTestPushNotification();
+                      if (!ctx.mounted) return;
+                      setDialogState(() {
+                        testing = false;
+                        statusOk = err == null;
+                        statusMsg = err ??
+                            'Test push dispatched to snapmart_admin!';
+                      });
+                    },
+              child: Text(testing ? 'Sending...' : 'Send Test Push'),
+            ),
+            ElevatedButton(
+              onPressed: (saving || testing)
+                  ? null
+                  : () async {
+                      setDialogState(() {
+                        saving = true;
+                        statusMsg = null;
+                      });
+                      final err = await state.updatePushWorkerSettings(
+                        workerUrl: urlCtrl.text,
+                        sharedSecret: secretCtrl.text,
+                      );
+                      if (!ctx.mounted) return;
+                      setDialogState(() {
+                        saving = false;
+                        statusOk = err == null;
+                        statusMsg = err ?? 'Push Worker settings saved!';
+                      });
+                    },
+              child: Text(saving ? 'Saving...' : 'Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    urlCtrl.dispose();
+    secretCtrl.dispose();
+  }
+
   Future<void> _editEmailOtpModal(AppState state) async {
     final webhookCtrl = TextEditingController(text: state.emailOtpWebhookUrl);
     final serviceCtrl = TextEditingController(text: state.emailJsServiceId);
@@ -1213,6 +1327,21 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                     ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => _editEmailOtpModal(state),
+                  ),
+                  const Divider(height: 12),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.notifications_active_outlined),
+                    title: const Text('Real Push Notifications (FCM)'),
+                    subtitle: Text(
+                      state.isPushWorkerConfigured
+                          ? 'Connected • ${state.pushWorkerUrl}'
+                          : 'Not configured • Tap to connect free Cloudflare Worker',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => _editPushWorkerModal(state),
                   ),
                   const Divider(height: 12),
                   ListTile(

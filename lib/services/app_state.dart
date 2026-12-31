@@ -15,6 +15,7 @@ import '../firebase_options.dart';
 import '../models/models.dart';
 import '../theme/app_theme.dart';
 import 'catalog_50.dart';
+import 'push_service.dart';
 
 class AppState extends ChangeNotifier {
   AppState({this.enableFirebase = true}) {
@@ -119,6 +120,8 @@ class AppState extends ChangeNotifier {
   String _emailJsServiceId = '';
   String _emailJsTemplateId = '';
   String _emailJsPublicKey = '';
+  String _pushWorkerUrl = '';
+  String _pushSharedSecret = '';
 
   static const String appsScriptOtpTemplate = '''
 function doPost(e) {
@@ -327,6 +330,9 @@ function doPost(e) {
   String get emailJsServiceId => _emailJsServiceId;
   String get emailJsTemplateId => _emailJsTemplateId;
   String get emailJsPublicKey => _emailJsPublicKey;
+  String get pushWorkerUrl => _pushWorkerUrl;
+  String get pushSharedSecret => _pushSharedSecret;
+  bool get isPushWorkerConfigured => _pushWorkerUrl.trim().isNotEmpty;
   bool get isEmailOtpConfigured =>
       _emailOtpWebhookUrl.trim().isNotEmpty ||
       (_emailJsServiceId.trim().isNotEmpty &&
@@ -614,6 +620,8 @@ function doPost(e) {
     _emailJsServiceId = _prefs?.getString('emailjs_service_id') ?? '';
     _emailJsTemplateId = _prefs?.getString('emailjs_template_id') ?? '';
     _emailJsPublicKey = _prefs?.getString('emailjs_public_key') ?? '';
+    _pushWorkerUrl = _prefs?.getString('push_worker_url') ?? '';
+    _pushSharedSecret = _prefs?.getString('push_shared_secret') ?? '';
     if (hasSavedWebhook) {
       _emailOtpWebhookUrl = _normalizeAppsScriptUrl(savedWebhook);
     } else if (_emailJsServiceId.isNotEmpty) {
@@ -772,6 +780,15 @@ function doPost(e) {
                 _emailOtpWebhookUrl = '';
               }
             }
+            if (data.containsKey('pushWorkerUrl')) {
+              _pushWorkerUrl = (data['pushWorkerUrl'] ?? '').toString().trim();
+              _prefs?.setString('push_worker_url', _pushWorkerUrl);
+            }
+            if (data.containsKey('pushSharedSecret')) {
+              _pushSharedSecret =
+                  (data['pushSharedSecret'] ?? '').toString().trim();
+              _prefs?.setString('push_shared_secret', _pushSharedSecret);
+            }
             notifyListeners();
           },
           onError: (_) {},
@@ -823,6 +840,37 @@ function doPost(e) {
 
   void _subscribeToFirestoreCollections() {
     if (!_firebaseReady || _currentUser == null) return;
+    unawaited(
+      PushNotificationService.instance.initialize(
+        onTapPayload: (data) {
+          final orderId = (data['orderId'] ?? '').toString();
+          if (orderId.isNotEmpty && _currentUser != null && !_currentUser!.isAdmin && !_currentUser!.isSeller) {
+            requestUserTab(2); // Orders tab
+          }
+          final productId = (data['productId'] ?? '').toString();
+          if (productId.isNotEmpty) {
+            setPendingDeepLinkProduct(productId);
+          }
+        },
+        onForegroundMessage: (title, body, data) {
+          emitPushNotification(
+            title: title,
+            body: body,
+            orderId: data['orderId']?.toString(),
+            isPromo: data['type'] == 'promo',
+          );
+        },
+      ).then((_) {
+        final u = _currentUser;
+        if (u != null) {
+          return PushNotificationService.instance.syncUser(
+            u,
+            firebaseReady: _firebaseReady,
+          );
+        }
+        return null;
+      }),
+    );
     _subscribeToProducts();
     _subscribeToPublicCmsAndConfig();
 
@@ -1113,6 +1161,70 @@ function doPost(e) {
     return syncError;
   }
 
+  Future<String?> updatePushWorkerSettings({
+    required String workerUrl,
+    required String sharedSecret,
+  }) async {
+    _pushWorkerUrl = workerUrl.trim();
+    _pushSharedSecret = sharedSecret.trim();
+    await _prefs?.setString('push_worker_url', _pushWorkerUrl);
+    await _prefs?.setString('push_shared_secret', _pushSharedSecret);
+
+    String? syncError;
+    if (_firebaseReady) {
+      try {
+        await FirebaseFirestore.instance
+            .collection('app_config')
+            .doc('store')
+            .set({
+              'pushWorkerUrl': _pushWorkerUrl,
+              'pushSharedSecret': _pushSharedSecret,
+            }, SetOptions(merge: true))
+            .timeout(const Duration(seconds: 6));
+      } catch (e) {
+        syncError = 'Saved locally on this device, but Firestore sync failed: $e';
+      }
+    }
+    notifyListeners();
+    return syncError;
+  }
+
+  Future<String?> sendTestPushNotification() async {
+    final user = _currentUser;
+    final topic = (user?.isAdmin == true)
+        ? PushNotificationService.topicAdmin
+        : (user != null
+            ? PushNotificationService.userTopic(user.uid)
+            : PushNotificationService.topicAll);
+    return PushNotificationService.instance.sendViaWorker(
+      workerUrl: _pushWorkerUrl,
+      sharedSecret: _pushSharedSecret,
+      topic: topic,
+      title: 'SnapMart Test Notification',
+      body: 'Real background push notifications are working on your device!',
+      data: const {'type': 'test'},
+    );
+  }
+
+  void _sendRemotePush({
+    required String topic,
+    required String title,
+    required String body,
+    Map<String, String>? data,
+  }) {
+    if (!_firebaseReady || _pushWorkerUrl.trim().isEmpty) return;
+    unawaited(
+      PushNotificationService.instance.sendViaWorker(
+        workerUrl: _pushWorkerUrl,
+        sharedSecret: _pushSharedSecret,
+        topic: topic,
+        title: title,
+        body: body,
+        data: data,
+      ),
+    );
+  }
+
   Future<String?> migrateLegacyUsdToInr({double factor = 84.0}) async {
     if (_currentUser?.isAdmin != true) {
       return 'Only admins can run currency migration.';
@@ -1364,6 +1476,12 @@ function doPost(e) {
       _currentUser = newSeller;
       _loadUserLocalCollections(fbUser.uid);
       _subscribeToFirestoreCollections();
+      _sendRemotePush(
+        topic: PushNotificationService.topicAdmin,
+        title: 'New Seller Application',
+        body: '${newSeller.shopName} (${newSeller.name}) is awaiting review.',
+        data: {'type': 'seller_application', 'sellerId': newSeller.uid},
+      );
       notifyListeners();
       return null;
     } on FirebaseAuthException catch (e) {
@@ -1580,6 +1698,13 @@ function doPost(e) {
   }
 
   Future<void> signOut() async {
+    final signingOutUser = _currentUser;
+    unawaited(
+      PushNotificationService.instance.detachUser(
+        signingOutUser,
+        firebaseReady: _firebaseReady,
+      ),
+    );
     await _ordersSub?.cancel();
     await _ticketsSub?.cancel();
     await _chatsSub?.cancel();
@@ -1628,8 +1753,17 @@ function doPost(e) {
 
   Future<void> updateUserProfile(AppUser updated) async {
     final prevName = _currentUser?.name;
+    final prevPromo = _currentUser?.promoAlerts;
     _currentUser = updated;
     notifyListeners();
+    if (prevPromo != null && prevPromo != updated.promoAlerts) {
+      unawaited(
+        PushNotificationService.instance.syncUser(
+          updated,
+          firebaseReady: _firebaseReady,
+        ),
+      );
+    }
     if (_firebaseReady) {
       await FirebaseFirestore.instance
           .collection('users')
@@ -2189,6 +2323,19 @@ function doPost(e) {
           sellerPendingBalance: _allUsers[sIdx].sellerPendingBalance + net,
         );
       }
+      if (entry.key != 'snapmart-official') {
+        _sendRemotePush(
+          topic: PushNotificationService.userTopic(entry.key),
+          title: 'New Order • ${order.id}',
+          body:
+              '${sellerItems.length} item(s) from ${user.name} • Net payout ${formatPrice(net)}',
+          data: {
+            'type': 'seller_new_order',
+            'orderId': order.id,
+            'sellerOrderId': sellerOrder.id,
+          },
+        );
+      }
     }
 
     clearCart();
@@ -2197,6 +2344,12 @@ function doPost(e) {
       title: 'Order ${order.id} Confirmed!',
       body: 'We’ve received your order. Track updates from your Orders tab.',
       orderId: order.id,
+    );
+    _sendRemotePush(
+      topic: PushNotificationService.userTopic(user.uid),
+      title: 'Order ${order.id} Confirmed!',
+      body: 'Total ${formatPrice(order.total)} • ETA ${order.estimatedDelivery}',
+      data: {'type': 'order_placed', 'orderId': order.id},
     );
 
     notifyListeners();
@@ -2364,6 +2517,24 @@ function doPost(e) {
           : '${formatPrice(order.total)} will be refunded to ${order.paymentMethod} once approved.',
       orderId: order.id,
     );
+    _sendRemotePush(
+      topic: PushNotificationService.topicAdmin,
+      title: 'Return Request • ${order.id}',
+      body: '${type.label}: $reason (${formatPrice(order.total)})',
+      data: {'type': 'return_requested', 'orderId': order.id},
+    );
+    final notifiedSellers = <String>{};
+    for (final item in order.items) {
+      final sid = item.product.sellerId;
+      if (sid.isNotEmpty && sid != 'snapmart-official' && notifiedSellers.add(sid)) {
+        _sendRemotePush(
+          topic: PushNotificationService.userTopic(sid),
+          title: 'Return Requested • ${order.id}',
+          body: '${type.label}: $reason',
+          data: {'type': 'seller_return', 'orderId': order.id},
+        );
+      }
+    }
     notifyListeners();
   }
 
@@ -2427,6 +2598,16 @@ function doPost(e) {
           ? '${formatPrice(order.total)} added to your SnapMart Wallet.'
           : '${formatPrice(order.total)} refund processed (${order.walletUsed > 0 ? '${formatPrice(order.walletUsed)} to Wallet' : order.paymentMethod}).',
       orderId: order.id,
+    );
+    _sendRemotePush(
+      topic: PushNotificationService.userTopic(order.userId),
+      title: toWallet
+          ? 'Wallet Credited • ${order.id}'
+          : 'Refund Issued • ${order.id}',
+      body: toWallet
+          ? '${formatPrice(order.total)} added to your SnapMart Wallet.'
+          : '${formatPrice(order.total)} refund has been processed.',
+      data: {'type': 'order_refunded', 'orderId': order.id},
     );
     notifyListeners();
   }
@@ -2520,6 +2701,18 @@ function doPost(e) {
           : '${formatPrice(order.total)} will be refunded to ${order.paymentMethod}.',
       orderId: order.id,
     );
+    final cancelSellers = <String>{};
+    for (final item in order.items) {
+      final sid = item.product.sellerId;
+      if (sid.isNotEmpty && sid != 'snapmart-official' && cancelSellers.add(sid)) {
+        _sendRemotePush(
+          topic: PushNotificationService.userTopic(sid),
+          title: 'Order Cancelled • ${order.id}',
+          body: 'Buyer cancelled before shipment. Stock has been restored.',
+          data: {'type': 'seller_order_cancelled', 'orderId': order.id},
+        );
+      }
+    }
     notifyListeners();
   }
 
@@ -2732,6 +2925,12 @@ function doPost(e) {
         title: 'Back in Stock: ${product.name}',
         body: '${product.stock} units just arrived — grab yours now!',
       );
+      _sendRemotePush(
+        topic: PushNotificationService.userTopic(user.uid),
+        title: 'Back in Stock: ${product.name}',
+        body: '${product.stock} units just arrived — grab yours now!',
+        data: {'type': 'restock', 'productId': product.id},
+      );
     }
   }
 
@@ -2936,6 +3135,17 @@ function doPost(e) {
           .set(normalized.toMap())
           .catchError((_) {});
     }
+    if (normalized.isActive && normalized.isFlashBanner) {
+      final offer = normalized.discountType == PromoDiscountType.percent
+          ? '${normalized.value.toStringAsFixed(0)}% OFF'
+          : '${formatPrice(normalized.value)} OFF';
+      _sendRemotePush(
+        topic: PushNotificationService.topicPromos,
+        title: '${normalized.title} • $offer',
+        body: 'Use code ${normalized.code} at checkout before it ends!',
+        data: {'type': 'promo', 'code': normalized.code},
+      );
+    }
     notifyListeners();
   }
 
@@ -3102,6 +3312,12 @@ function doPost(e) {
       title: '${updated.id}: ${status.label}',
       body: note,
       orderId: updated.id,
+    );
+    _sendRemotePush(
+      topic: PushNotificationService.userTopic(updated.userId),
+      title: '${updated.id}: ${status.label}',
+      body: note,
+      data: {'type': 'order_status', 'orderId': updated.id},
     );
     notifyListeners();
   }
@@ -3819,6 +4035,12 @@ function doPost(e) {
           }, SetOptions(merge: true))
           .catchError((_) {});
     }
+    _sendRemotePush(
+      topic: PushNotificationService.userTopic(uid),
+      title: 'Seller Account Approved!',
+      body: 'Welcome to SnapMart Seller Hub — you can now list products.',
+      data: {'type': 'seller_approved'},
+    );
     notifyListeners();
   }
 
@@ -3841,6 +4063,14 @@ function doPost(e) {
           }, SetOptions(merge: true))
           .catchError((_) {});
     }
+    _sendRemotePush(
+      topic: PushNotificationService.userTopic(uid),
+      title: 'Seller Application Update',
+      body: clean.isNotEmpty
+          ? 'Your application needs changes: $clean'
+          : 'Your seller application was not approved.',
+      data: {'type': 'seller_rejected'},
+    );
     notifyListeners();
   }
 
@@ -3862,6 +4092,14 @@ function doPost(e) {
             'rejectionReason': '',
           }, SetOptions(merge: true))
           .catchError((_) {});
+    }
+    if (updated.sellerId.isNotEmpty) {
+      _sendRemotePush(
+        topic: PushNotificationService.userTopic(updated.sellerId),
+        title: 'Product Approved & Live!',
+        body: '"${updated.name}" is now visible to shoppers.',
+        data: {'type': 'product_approved', 'productId': updated.id},
+      );
     }
     notifyListeners();
   }
@@ -3885,6 +4123,16 @@ function doPost(e) {
             'rejectionReason': clean,
           }, SetOptions(merge: true))
           .catchError((_) {});
+    }
+    if (updated.sellerId.isNotEmpty) {
+      _sendRemotePush(
+        topic: PushNotificationService.userTopic(updated.sellerId),
+        title: 'Product Needs Changes',
+        body: clean.isNotEmpty
+            ? '"${updated.name}" rejected: $clean'
+            : '"${updated.name}" was rejected by Admin.',
+        data: {'type': 'product_rejected', 'productId': updated.id},
+      );
     }
     notifyListeners();
   }
@@ -3917,6 +4165,12 @@ function doPost(e) {
           .set(submitted.toMap())
           .catchError((_) {});
     }
+    _sendRemotePush(
+      topic: PushNotificationService.topicAdmin,
+      title: 'Product Pending Approval',
+      body: '${submitted.sellerName} submitted "${submitted.name}".',
+      data: {'type': 'product_pending', 'productId': submitted.id},
+    );
     notifyListeners();
     return null;
   }
@@ -4045,6 +4299,12 @@ function doPost(e) {
               .catchError((_) {}),
         );
       }
+      _sendRemotePush(
+        topic: PushNotificationService.userTopic(parent.userId),
+        title: '${parent.id}: ${status.label}',
+        body: note,
+        data: {'type': 'order_status', 'orderId': parent.id},
+      );
     }
 
     notifyListeners();
@@ -4093,6 +4353,12 @@ function doPost(e) {
           .set(req.toMap())
           .catchError((_) {});
     }
+    _sendRemotePush(
+      topic: PushNotificationService.topicAdmin,
+      title: 'Payout Request • ${formatPrice(req.amount)}',
+      body: '${req.sellerName} requested a payout to ${req.upiOrBank}.',
+      data: {'type': 'payout_requested', 'requestId': req.id},
+    );
     notifyListeners();
     return null;
   }
@@ -4115,6 +4381,14 @@ function doPost(e) {
           .set(updated.toMap(), SetOptions(merge: true))
           .catchError((_) {});
     }
+    _sendRemotePush(
+      topic: PushNotificationService.userTopic(current.sellerId),
+      title: 'Payout Sent • ${formatPrice(current.amount)}',
+      body: note.trim().isNotEmpty
+          ? 'Paid to ${current.upiOrBank}. Note: ${note.trim()}'
+          : 'Your payout has been sent to ${current.upiOrBank}.',
+      data: {'type': 'payout_paid', 'requestId': requestId},
+    );
     notifyListeners();
   }
 
@@ -4150,6 +4424,14 @@ function doPost(e) {
         sellerBalance: _allUsers[uIdx].sellerBalance + current.amount,
       );
     }
+    _sendRemotePush(
+      topic: PushNotificationService.userTopic(current.sellerId),
+      title: 'Payout Request Rejected',
+      body: note.trim().isNotEmpty
+          ? '${formatPrice(current.amount)} returned to balance. Note: ${note.trim()}'
+          : '${formatPrice(current.amount)} has been returned to your seller balance.',
+      data: {'type': 'payout_rejected', 'requestId': requestId},
+    );
     notifyListeners();
   }
 

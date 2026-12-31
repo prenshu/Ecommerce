@@ -16,6 +16,7 @@ import 'package:ecommerce/screens/user/user_shell.dart';
 import 'package:ecommerce/services/app_state.dart';
 import 'package:ecommerce/services/catalog_50.dart';
 import 'package:ecommerce/services/invoice_pdf.dart';
+import 'package:ecommerce/services/push_service.dart';
 import 'package:ecommerce/services/validators.dart';
 import 'package:ecommerce/theme/app_theme.dart';
 import 'package:ecommerce/widgets/common_widgets.dart';
@@ -1494,6 +1495,36 @@ void main() {
       expect(find.text('Average Order Value (AOV)'), findsOneWidget);
       // Let transient order push-notification timer flush cleanly.
       await tester.pump(const Duration(seconds: 5));
+    },
+  );
+
+  test(
+    'PushNotificationService sanitizes user topics and AppState validates Push Worker setup',
+    () async {
+      expect(
+        PushNotificationService.userTopic('uid:abc/123+test@mail'),
+        'user_uid_abc_123_test_mail',
+      );
+      expect(
+        PushNotificationService.userTopic('seller-kinetix'),
+        'user_seller-kinetix',
+      );
+
+      final state = AppState(enableFirebase: false);
+      expect(state.isPushWorkerConfigured, isFalse);
+
+      final unconfiguredErr = await state.sendTestPushNotification();
+      expect(unconfiguredErr, contains('not configured'));
+
+      await state.updatePushWorkerSettings(
+        workerUrl: 'https://snapmart-push-worker.example.workers.dev',
+        sharedSecret: 'secret-123',
+      );
+      expect(state.isPushWorkerConfigured, isTrue);
+      expect(
+        state.pushWorkerUrl,
+        'https://snapmart-push-worker.example.workers.dev',
+      );
     },
   );
 }
