@@ -506,44 +506,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           ),
           const SizedBox(height: 14),
 
-          // Balanced Quick Actions
-          Row(
-            children: [
-              Expanded(
-                child: BuyPrimaryButton(
-                  label: 'Manage Sellers',
-                  icon: Icons.storefront_outlined,
-                  compact: true,
-                  onPressed: () => Navigator.of(context).push(
-                    MotionRoute.slideFade(
-                      const AdminSellersManagementScreen(),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 12,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(tokens.buttonRadius),
-                    ),
-                  ),
-                  onPressed: widget.onGoToOrders,
-                  icon: const Icon(Icons.local_shipping_outlined, size: 18),
-                  label: const Text(
-                    'Manage Orders',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                ),
-              ),
-            ],
+          // Quick Actions (Sellers is accessed directly via the KPI card above)
+          SizedBox(
+            width: double.infinity,
+            child: BuyPrimaryButton(
+              label: 'Manage Orders',
+              icon: Icons.local_shipping_outlined,
+              compact: true,
+              onPressed: widget.onGoToOrders,
+            ),
           ),
           const SizedBox(height: 10),
           SizedBox(

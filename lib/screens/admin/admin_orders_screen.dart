@@ -62,6 +62,7 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
       OrderStatus.shipped => const Color(0xFF0EA5E9),
       OrderStatus.outForDelivery => const Color(0xFFF59E0B),
       OrderStatus.delivered => const Color(0xFF10B981),
+      OrderStatus.completed => const Color(0xFF059669),
       OrderStatus.returnRequested => const Color(0xFFF97316),
       OrderStatus.returned => const Color(0xFF8B5CF6),
       OrderStatus.refunded => const Color(0xFFEF4444),
@@ -83,6 +84,26 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
     AppState state,
     OrderModel order,
   ) async {
+    const fulfillmentStages = [
+      (OrderStatus.placed, 'Placed', Icons.receipt_long_outlined),
+      (OrderStatus.packed, 'Packed', Icons.inventory_2_outlined),
+      (OrderStatus.shipped, 'Shipped', Icons.local_shipping_outlined),
+      (OrderStatus.outForDelivery, 'Out', Icons.delivery_dining_outlined),
+      (OrderStatus.delivered, 'Delivered', Icons.check_circle_outline),
+    ];
+    const outcomeStages = [
+      OrderStatus.completed,
+      OrderStatus.returnRequested,
+      OrderStatus.returned,
+      OrderStatus.refunded,
+    ];
+    const etaPresets = ['Today', 'Tomorrow', '2 Days', '3–5 Days'];
+    const notePresets = [
+      'Picked up by BlueDart',
+      'Arrived at local hub',
+      'Delivered safely',
+    ];
+
     OrderStatus selectedStatus = order.status;
     final trackingCtrl = TextEditingController(text: order.trackingNumber);
     final etaCtrl = TextEditingController(text: order.estimatedDelivery);
@@ -93,87 +114,316 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
       isScrollControlled: true,
       showDragHandle: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            6,
-            20,
-            MediaQuery.viewInsetsOf(ctx).bottom + 24,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Edit Tracking • ${order.id}',
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<OrderStatus>(
-                  initialValue: selectedStatus,
-                  decoration: const InputDecoration(labelText: 'Order Status'),
-                  items: OrderStatus.values
-                      .map(
-                        (s) => DropdownMenuItem(value: s, child: Text(s.label)),
-                      )
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setModalState(() => selectedStatus = v);
-                  },
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: trackingCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Tracking Number / Carrier Ref',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: etaCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Estimated Delivery (ETA)',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: noteCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Timeline Update Note (optional)',
-                    hintText: 'e.g. Dispatched via BlueDart / Delhivery',
-                  ),
-                ),
-                const SizedBox(height: 14),
-                BuyPrimaryButton(
-                  label: 'Save & Notify Customer',
-                  onPressed: () async {
-                    final messenger = ScaffoldMessenger.of(context);
-                    await state.updateOrderAdmin(
-                      order.id,
-                      status: selectedStatus,
-                      trackingNumber: trackingCtrl.text,
-                      estimatedDelivery: etaCtrl.text,
-                      customNote: noteCtrl.text,
-                    );
-                    if (!ctx.mounted) return;
-                    Navigator.pop(ctx);
-                    messenger.showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          '${order.id} updated to ${selectedStatus.label}',
+        builder: (ctx, setModalState) {
+          final tokens = ctx.storeTokens;
+          final currentColor = _statusColor(order.status);
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              4,
+              20,
+              MediaQuery.viewInsetsOf(ctx).bottom + 24,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Header
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Edit Status & Tracking',
+                              style: TextStyle(
+                                fontSize: 19,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                            Text(
+                              '${order.id} • ${order.userName}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: tokens.textMuted,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    );
-                  },
-                ),
-              ],
+                      const SizedBox(width: 8),
+                      _OrderStatusBadge(
+                        label: order.status.label,
+                        color: currentColor,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Order Summary Card
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: tokens.surfaceSubtle,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: tokens.borderColor),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          order.shippingAddress.formatted,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: tokens.textMuted,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              '${order.items.length} item(s) • ${order.paymentMethod}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              state.formatPrice(order.total),
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w900,
+                                color: tokens.buyActionColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Fulfillment Stage Stepper
+                  const Text(
+                    'Fulfillment Stage',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: List.generate(fulfillmentStages.length, (i) {
+                      final st = fulfillmentStages[i];
+                      final stColor = _statusColor(st.$1);
+                      final isSelected = selectedStatus == st.$1;
+                      return Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            right: i < fulfillmentStages.length - 1 ? 6 : 0,
+                          ),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () =>
+                                setModalState(() => selectedStatus = st.$1),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 9,
+                                horizontal: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? stColor.withValues(alpha: 0.14)
+                                    : tokens.surfaceCard,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: isSelected
+                                      ? stColor
+                                      : tokens.borderColor,
+                                  width: isSelected ? 1.6 : 1,
+                                ),
+                              ),
+                              child: Column(
+                                children: [
+                                  Icon(
+                                    st.$3,
+                                    size: 18,
+                                    color: isSelected
+                                        ? stColor
+                                        : tokens.textMuted,
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    st.$2,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: isSelected
+                                          ? FontWeight.w900
+                                          : FontWeight.w600,
+                                      color: isSelected
+                                          ? stColor
+                                          : tokens.textPrimary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                  ),
+                  const SizedBox(height: 10),
+
+                  // Admin Completion / Return / Refund Status Chips
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: outcomeStages.map((st) {
+                      final stColor = _statusColor(st);
+                      final isSelected = selectedStatus == st;
+                      return ChoiceChip(
+                        label: Text(
+                          st.label,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: isSelected ? stColor : tokens.textPrimary,
+                          ),
+                        ),
+                        selected: isSelected,
+                        selectedColor: stColor.withValues(alpha: 0.16),
+                        onSelected: (_) =>
+                            setModalState(() => selectedStatus = st),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Editable Tracking / AWB Number + Copy
+                  TextField(
+                    controller: trackingCtrl,
+                    decoration: InputDecoration(
+                      labelText: 'Tracking / AWB Number',
+                      helperText:
+                          'Editable — enter courier AWB or carrier reference',
+                      prefixIcon: const Icon(Icons.qr_code_2_rounded, size: 20),
+                      suffixIcon: IconButton(
+                        tooltip: 'Copy tracking number',
+                        icon: const Icon(Icons.copy_rounded, size: 18),
+                        onPressed: () {
+                          Clipboard.setData(
+                            ClipboardData(text: trackingCtrl.text.trim()),
+                          );
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Tracking number copied!'),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Quick ETA chips + custom field
+                  const Text(
+                    'Estimated Delivery (ETA)',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: etaPresets
+                        .map(
+                          (preset) => ChoiceChip(
+                            label: Text(preset),
+                            selected: etaCtrl.text.trim() == preset,
+                            onSelected: (_) =>
+                                setModalState(() => etaCtrl.text = preset),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: etaCtrl,
+                    onChanged: (_) => setModalState(() {}),
+                    decoration: const InputDecoration(
+                      labelText: 'Custom ETA',
+                      prefixIcon: Icon(Icons.schedule_outlined, size: 20),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Quick customer note chips + field
+                  const Text(
+                    'Timeline Note (optional)',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: notePresets
+                        .map(
+                          (preset) => ActionChip(
+                            label: Text(
+                              preset,
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                            onPressed: () =>
+                                setModalState(() => noteCtrl.text = preset),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: noteCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Custom note for customer',
+                      hintText: 'e.g. Dispatched via Delhivery Express',
+                      prefixIcon: Icon(Icons.notes_rounded, size: 20),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  BuyPrimaryButton(
+                    label: 'Save • ${selectedStatus.label} & Notify',
+                    icon: Icons.check_rounded,
+                    onPressed: () async {
+                      final messenger = ScaffoldMessenger.of(context);
+                      await state.updateOrderAdmin(
+                        order.id,
+                        status: selectedStatus,
+                        trackingNumber: trackingCtrl.text,
+                        estimatedDelivery: etaCtrl.text,
+                        customNote: noteCtrl.text,
+                      );
+                      if (!ctx.mounted) return;
+                      Navigator.pop(ctx);
+                      messenger.showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            '${order.id} updated to ${selectedStatus.label}',
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     ).whenComplete(() {
       trackingCtrl.dispose();

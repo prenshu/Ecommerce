@@ -61,9 +61,11 @@ class AppState extends ChangeNotifier {
   bool _isDarkMode = false;
   GlassLevel _glassLevel = GlassLevel.liquid;
   String _storeName = 'SnapMart';
-  double _taxRate = 0.08;
   double _freeShippingThreshold = 999.0;
   int _lowStockThreshold = 10;
+  int _returnWindowDays = 7;
+  int _payoutWeekday = DateTime.monday;
+  double _sellerShippingCharge = 50.0;
   bool _isNativeInrMigrated = false;
   double _defaultCommissionRate = 0.10;
   Map<String, double> _categoryCommissionRates = {};
@@ -159,9 +161,37 @@ function doPost(e) {
   bool get isDarkMode => _isDarkMode;
   GlassLevel get glassLevel => _glassLevel;
   String get storeName => _storeName;
-  double get taxRate => _taxRate;
+  double get taxRate => 0.0;
   double get freeShippingThreshold => _freeShippingThreshold;
   int get lowStockThreshold => _lowStockThreshold;
+  int get returnWindowDays => _returnWindowDays;
+  int get payoutWeekday => _payoutWeekday;
+  double get sellerShippingCharge => _sellerShippingCharge;
+  DateTime get nextPayoutDate {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    var delta = (_payoutWeekday - today.weekday) % 7;
+    if (delta == 0) delta = 7;
+    return today.add(Duration(days: delta));
+  }
+  String get payoutDayName {
+    const names = [
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
+    ];
+    return names[(_payoutWeekday - 1).clamp(0, 6)];
+  }
+  double get totalMarketplaceRefunds => _sellerOrders
+      .where((o) => o.payoutStatus == 'reversed' || o.status == OrderStatus.refunded)
+      .fold<double>(0.0, (s, o) => s + o.grossAmount);
+  double get totalOwedToSellers => _allUsers
+      .where((u) => u.isSeller)
+      .fold<double>(0.0, (s, u) => s + u.sellerBalance + u.sellerPendingBalance);
   bool get isNativeInrMigrated => _isNativeInrMigrated;
   double get defaultCommissionRate => _defaultCommissionRate;
   Map<String, double> get categoryCommissionRates =>
@@ -612,8 +642,10 @@ function doPost(e) {
     } else {
       _storeName = savedStore;
     }
-    _taxRate = _prefs?.getDouble('tax_rate') ?? 0.08;
     _freeShippingThreshold = _prefs?.getDouble('free_shipping') ?? 999.0;
+    _returnWindowDays = (_prefs?.getInt('return_window_days') ?? 7).clamp(1, 30);
+    _payoutWeekday = (_prefs?.getInt('payout_weekday') ?? DateTime.monday).clamp(1, 7);
+    _sellerShippingCharge = (_prefs?.getDouble('seller_shipping_charge') ?? 50.0).clamp(0.0, 500.0);
     _androidDownloadUrl = _prefs?.getString('android_download_url') ?? '';
     final hasSavedWebhook = _prefs?.containsKey('email_otp_webhook') ?? false;
     final savedWebhook = _prefs?.getString('email_otp_webhook') ?? '';
@@ -717,13 +749,22 @@ function doPost(e) {
                 (incomingName.trim().isEmpty || incomingName == 'AuraMart')
                     ? 'SnapMart'
                     : incomingName;
-            _taxRate = (data['taxRate'] as num?)?.toDouble() ?? _taxRate;
             _freeShippingThreshold =
                 (data['freeShippingThreshold'] as num?)?.toDouble() ??
                 _freeShippingThreshold;
             _lowStockThreshold =
                 (data['lowStockThreshold'] as num?)?.toInt() ??
                 _lowStockThreshold;
+            _returnWindowDays =
+                ((data['returnWindowDays'] as num?)?.toInt() ?? _returnWindowDays)
+                    .clamp(1, 30);
+            _payoutWeekday =
+                ((data['payoutWeekday'] as num?)?.toInt() ?? _payoutWeekday)
+                    .clamp(1, 7);
+            _sellerShippingCharge =
+                ((data['sellerShippingCharge'] as num?)?.toDouble() ??
+                        _sellerShippingCharge)
+                    .clamp(0.0, 500.0);
             _isNativeInrMigrated = data['currencyUnit'] == 'INR';
             _defaultCommissionRate =
                 ((data['defaultCommissionRate'] as num?)?.toDouble() ??
@@ -1064,18 +1105,32 @@ function doPost(e) {
 
   Future<void> updateStoreSettings({
     required String storeName,
-    required double taxRate,
+    double taxRate = 0.0,
     required double freeShippingThreshold,
     int? lowStockThreshold,
+    int? returnWindowDays,
+    int? payoutWeekday,
+    double? sellerShippingCharge,
     String? androidDownloadUrl,
     List<String>? customCategories,
     List<String>? customDeliveryTags,
   }) async {
     _storeName = storeName.trim();
-    _taxRate = taxRate.clamp(0.0, 0.30);
     _freeShippingThreshold = freeShippingThreshold.clamp(0.0, 50000.0);
     if (lowStockThreshold != null) {
       _lowStockThreshold = lowStockThreshold.clamp(1, 200);
+    }
+    if (returnWindowDays != null) {
+      _returnWindowDays = returnWindowDays.clamp(1, 30);
+      await _prefs?.setInt('return_window_days', _returnWindowDays);
+    }
+    if (payoutWeekday != null) {
+      _payoutWeekday = payoutWeekday.clamp(1, 7);
+      await _prefs?.setInt('payout_weekday', _payoutWeekday);
+    }
+    if (sellerShippingCharge != null) {
+      _sellerShippingCharge = sellerShippingCharge.clamp(0.0, 500.0);
+      await _prefs?.setDouble('seller_shipping_charge', _sellerShippingCharge);
     }
     if (androidDownloadUrl != null) {
       _androidDownloadUrl = androidDownloadUrl.trim();
@@ -1087,7 +1142,7 @@ function doPost(e) {
       _customDeliveryTags = customDeliveryTags;
     }
     await _prefs?.setString('store_name', _storeName);
-    await _prefs?.setDouble('tax_rate', _taxRate);
+    await _prefs?.setDouble('tax_rate', 0.0);
     await _prefs?.setDouble('free_shipping', _freeShippingThreshold);
     await _prefs?.setString('android_download_url', _androidDownloadUrl);
     if (_firebaseReady) {
@@ -1096,9 +1151,12 @@ function doPost(e) {
           .doc('store')
           .set({
             'storeName': _storeName,
-            'taxRate': _taxRate,
+            'taxRate': 0.0,
             'freeShippingThreshold': _freeShippingThreshold,
             'lowStockThreshold': _lowStockThreshold,
+            'returnWindowDays': _returnWindowDays,
+            'payoutWeekday': _payoutWeekday,
+            'sellerShippingCharge': _sellerShippingCharge,
             'currencyUnit': 'INR',
             'androidDownloadUrl': _androidDownloadUrl,
             'customCategories': _customCategories,
@@ -2138,8 +2196,8 @@ function doPost(e) {
     }
 
     final taxable = (afterPromo - pointsDisc).clamp(0.0, double.infinity);
-    final tax = taxable * _taxRate;
-    final total = taxable + shipping + tax;
+    const tax = 0.0;
+    final total = taxable + shipping;
     final walletApplied = useWallet ? previewWalletUsage(total) : 0.0;
     final finalPayLabel = (total - walletApplied) <= 0.005
         ? 'SnapMart Wallet'
@@ -2247,18 +2305,34 @@ function doPost(e) {
       bySeller.putIfAbsent(sid, () => []).add(item);
     }
     var sellerSplitIndex = 0;
+    final isCodOrder = finalPayLabel.toLowerCase().contains('cash on delivery') ||
+        finalPayLabel.toLowerCase().contains('cod');
     for (final entry in bySeller.entries) {
       sellerSplitIndex += 1;
       final sellerItems = entry.value;
-      final gross = sellerItems.fold<double>(0.0, (s, i) => s + i.lineTotal);
-      double commission = 0.0;
+      // Whole-number paise math (no floating-point drift).
+      final grossPaise = sellerItems.fold<int>(
+        0,
+        (s, i) => s + (i.lineTotal * 100).round(),
+      );
+      var commissionPaise = 0;
       for (final i in sellerItems) {
-        commission += i.lineTotal * commissionRateForCategory(i.product.category);
+        commissionPaise +=
+            (i.lineTotal * commissionRateForCategory(i.product.category) * 100)
+                .round();
       }
-      commission = double.parse(commission.toStringAsFixed(2));
-      final net = double.parse((gross - commission).clamp(0.0, gross).toStringAsFixed(2));
-      final effectiveRate = gross > 0
-          ? double.parse((commission / gross).toStringAsFixed(4))
+      final rawShipPaise = (_sellerShippingCharge * 100).round();
+      final maxShipPaise = (grossPaise - commissionPaise).clamp(0, grossPaise);
+      final shipPaise = rawShipPaise.clamp(0, maxShipPaise);
+      final netPaise = (grossPaise - commissionPaise - shipPaise)
+          .clamp(0, grossPaise);
+
+      final gross = grossPaise / 100.0;
+      final commission = commissionPaise / 100.0;
+      final shipCharge = shipPaise / 100.0;
+      final net = netPaise / 100.0;
+      final effectiveRate = grossPaise > 0
+          ? double.parse((commissionPaise / grossPaise).toStringAsFixed(4))
           : _defaultCommissionRate;
       final sName = sellerItems.first.product.sellerName.trim().isNotEmpty
           ? sellerItems.first.product.sellerName.trim()
@@ -2284,7 +2358,15 @@ function doPost(e) {
         grossAmount: gross,
         commissionRate: effectiveRate,
         commissionAmount: commission,
+        shippingCharge: shipCharge,
         sellerNetAmount: net,
+        grossPaise: grossPaise,
+        commissionPaise: commissionPaise,
+        shippingChargePaise: shipPaise,
+        sellerNetPaise: netPaise,
+        isCod: isCodOrder,
+        codCashReceived: false,
+        returnWindowDays: _returnWindowDays,
         status: OrderStatus.placed,
         trackingNumber: order.trackingNumber,
         estimatedDelivery: order.estimatedDelivery,
@@ -2376,6 +2458,7 @@ function doPost(e) {
       OrderStatus.shipped => 'Handed off to courier (${current.trackingNumber})',
       OrderStatus.outForDelivery => 'Courier is 1.2 miles away with your package',
       OrderStatus.delivered => 'Delivered safely to ${current.shippingAddress.label}',
+      OrderStatus.completed => 'Order completed • return window ended',
       OrderStatus.returnRequested => 'Return pickup scheduled',
       OrderStatus.returned => 'Item received & inspected at hub',
       OrderStatus.refunded => 'Refund credited to original payment method',
@@ -2590,6 +2673,9 @@ function doPost(e) {
       );
     }
 
+    // Reverse or add negative adjustment to matching seller orders
+    await _reverseSellerOrdersForParent(order.id);
+
     emitPushNotification(
       title: toWallet
           ? 'Wallet Credited • ${order.id}'
@@ -2693,6 +2779,7 @@ function doPost(e) {
         orderId: order.id,
       );
     }
+    await _reverseSellerOrdersForParent(order.id);
 
     emitPushNotification(
       title: 'Order ${order.id} Cancelled',
@@ -4193,21 +4280,33 @@ function doPost(e) {
     final note = (customNote != null && customNote.trim().isNotEmpty)
         ? customNote.trim()
         : '${current.sellerName}: ${status.label}';
-    final wasDelivered = current.payoutStatus == 'available' ||
-        current.payoutStatus == 'paid';
-    final nextPayoutStatus = (status == OrderStatus.delivered && !wasDelivered)
+    final now = DateTime.now();
+    final deliveredStamp =
+        (status == OrderStatus.delivered || status == OrderStatus.completed)
+            ? (current.deliveredAt ?? now)
+            : current.deliveredAt;
+
+    // Weekly payout rule: Delivered keeps money Pending during return window.
+    // Earnings move to Available ONLY once Completed AND (if COD) cash received.
+    final canReleaseNow = status == OrderStatus.completed &&
+        current.payoutStatus == 'held' &&
+        current.payoutId == null &&
+        (!current.isCod || current.codCashReceived);
+    final nextPayoutStatus = canReleaseNow
         ? 'available'
         : (status == OrderStatus.refunded ? 'reversed' : current.payoutStatus);
 
     final updated = current.copyWith(
       status: status,
+      deliveredAt: deliveredStamp,
       trackingNumber: (trackingNumber != null && trackingNumber.trim().isNotEmpty)
           ? trackingNumber.trim()
           : current.trackingNumber,
       estimatedDelivery:
           (estimatedDelivery != null && estimatedDelivery.trim().isNotEmpty)
               ? estimatedDelivery.trim()
-              : (status == OrderStatus.delivered
+              : ((status == OrderStatus.delivered ||
+                      status == OrderStatus.completed)
                   ? 'Delivered'
                   : current.estimatedDelivery),
       payoutStatus: nextPayoutStatus,
@@ -4215,7 +4314,7 @@ function doPost(e) {
         ...current.history,
         OrderStatusEvent(
           status: status,
-          timestamp: DateTime.now(),
+          timestamp: now,
           note: note,
         ),
       ],
@@ -4230,10 +4329,8 @@ function doPost(e) {
           .catchError((_) {});
     }
 
-    // Release pending earnings → available balance upon delivery
-    if (status == OrderStatus.delivered &&
-        current.payoutStatus == 'held' &&
-        current.sellerNetAmount > 0) {
+    // Release pending earnings → available balance upon completion
+    if (canReleaseNow && current.sellerNetAmount > 0) {
       final net = current.sellerNetAmount;
       if (_currentUser?.uid == current.sellerId) {
         final u = _currentUser!;
@@ -4311,6 +4408,314 @@ function doPost(e) {
     return null;
   }
 
+  Future<void> _reverseSellerOrdersForParent(String parentOrderId) async {
+    for (int i = 0; i < _sellerOrders.length; i++) {
+      final so = _sellerOrders[i];
+      if (so.parentOrderId != parentOrderId) continue;
+      if (so.payoutStatus == 'reversed') continue;
+      final net = so.sellerNetAmount;
+      final wasPaid = so.payoutStatus == 'paid' || so.payoutId != null;
+      final updated = so.copyWith(
+        status: OrderStatus.refunded,
+        payoutStatus: 'reversed',
+        // Refund after payout -> negative adjustment deducted from next payout.
+        adjustmentPaise: wasPaid ? -so.sellerNetPaise : so.adjustmentPaise,
+      );
+      _sellerOrders[i] = updated;
+      if (_firebaseReady) {
+        unawaited(
+          FirebaseFirestore.instance
+              .collection('seller_orders')
+              .doc(so.id)
+              .set(updated.toMap(), SetOptions(merge: true))
+              .catchError((_) {}),
+        );
+      }
+      if (!wasPaid && net > 0) {
+        final field = so.payoutStatus == 'available'
+            ? 'sellerBalance'
+            : 'sellerPendingBalance';
+        final sIdx = _allUsers.indexWhere((u) => u.uid == so.sellerId);
+        if (sIdx >= 0) {
+          final su = _allUsers[sIdx];
+          _allUsers[sIdx] = field == 'sellerBalance'
+              ? su.copyWith(
+                  sellerBalance: (su.sellerBalance - net).clamp(0.0, 9999999.0),
+                )
+              : su.copyWith(
+                  sellerPendingBalance:
+                      (su.sellerPendingBalance - net).clamp(0.0, 9999999.0),
+                );
+        }
+        if (_firebaseReady) {
+          unawaited(
+            FirebaseFirestore.instance
+                .collection('users')
+                .doc(so.sellerId)
+                .set({field: FieldValue.increment(-net)}, SetOptions(merge: true))
+                .catchError((_) {}),
+          );
+        }
+      }
+    }
+  }
+
+  Future<void> markCodCashReceived(String sellerOrderId) async {
+    final idx = _sellerOrders.indexWhere((o) => o.id == sellerOrderId);
+    if (idx < 0) return;
+    final current = _sellerOrders[idx];
+    if (!current.isCod || current.codCashReceived) return;
+    final updated = current.copyWith(
+      codCashReceived: true,
+      history: [
+        ...current.history,
+        OrderStatusEvent(
+          status: current.status,
+          timestamp: DateTime.now(),
+          note: 'COD cash received from delivery partner',
+        ),
+      ],
+    );
+    _sellerOrders[idx] = updated;
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('seller_orders')
+          .doc(updated.id)
+          .set({'codCashReceived': true, 'history': updated.history.map((e) => e.toMap()).toList()}, SetOptions(merge: true))
+          .catchError((_) {});
+    }
+    notifyListeners();
+  }
+
+  /// Moves delivered orders whose return window has ended (and COD cash received)
+  /// to Completed and releases Pending earnings into Available.
+  Future<int> completeEligibleSellerOrders({bool forceEarly = false}) async {
+    int released = 0;
+    for (int i = 0; i < _sellerOrders.length; i++) {
+      final so = _sellerOrders[i];
+      if (so.payoutStatus != 'held' || so.payoutId != null) continue;
+      if (so.isCod && !so.codCashReceived) continue;
+      final eligible = forceEarly
+          ? (so.status == OrderStatus.delivered ||
+              so.status == OrderStatus.completed)
+          : so.isEligibleForRelease;
+      if (!eligible) continue;
+      await updateSellerOrderStatus(
+        so.id,
+        status: OrderStatus.completed,
+        customNote: forceEarly
+            ? 'Completed early by Admin • earnings released to Available'
+            : 'Return window ended • earnings released to Available',
+      );
+      released++;
+    }
+    return released;
+  }
+
+  Future<String?> updateSellerBankDetails({
+    required String holderName,
+    required String accountNumber,
+    required String ifsc,
+  }) async {
+    final user = _currentUser;
+    if (user == null || !user.isSeller) return 'Seller account required.';
+    final cleanHolder = holderName.trim();
+    final cleanAcct = accountNumber.replaceAll(RegExp(r'\s+'), '');
+    final cleanIfsc = ifsc.trim().toUpperCase();
+    if (cleanHolder.length < 3) return 'Enter account holder name.';
+    if (cleanAcct.length < 6) return 'Enter a valid bank account number.';
+    if (cleanIfsc.length < 8) return 'Enter a valid IFSC code.';
+
+    await updateUserProfile(
+      user.copyWith(
+        bankHolderName: cleanHolder,
+        bankAccountNumber: cleanAcct,
+        bankIfsc: cleanIfsc,
+        bankVerified: false,
+      ),
+    );
+    _sendRemotePush(
+      topic: PushNotificationService.topicAdmin,
+      title: 'Bank Verification Needed',
+      body: '${user.shopName.isNotEmpty ? user.shopName : user.name} updated bank details (•••• ${cleanAcct.substring(cleanAcct.length - 4)}).',
+      data: {'type': 'bank_verify', 'sellerId': user.uid},
+    );
+    return null;
+  }
+
+  Future<void> setSellerBankVerified(String uid, bool verified) async {
+    final idx = _allUsers.indexWhere((u) => u.uid == uid);
+    if (idx >= 0) {
+      _allUsers[idx] = _allUsers[idx].copyWith(bankVerified: verified);
+    }
+    if (_currentUser?.uid == uid) {
+      _currentUser = _currentUser!.copyWith(bankVerified: verified);
+    }
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .set({'bankVerified': verified}, SetOptions(merge: true))
+          .catchError((_) {});
+    }
+    _sendRemotePush(
+      topic: PushNotificationService.userTopic(uid),
+      title: verified ? 'Bank Details Verified!' : 'Bank Verification Removed',
+      body: verified
+          ? 'Your bank account is verified — weekly payouts are now active.'
+          : 'Please re-check your bank details to resume payouts.',
+      data: {'type': 'bank_status', 'verified': '$verified'},
+    );
+    notifyListeners();
+  }
+
+  Future<void> setSellerPayoutHold(
+    String uid,
+    bool hold, {
+    String reason = '',
+  }) async {
+    final cleanReason = hold ? reason.trim() : '';
+    final idx = _allUsers.indexWhere((u) => u.uid == uid);
+    if (idx >= 0) {
+      _allUsers[idx] = _allUsers[idx].copyWith(
+        payoutsOnHold: hold,
+        payoutHoldReason: cleanReason,
+      );
+    }
+    if (_currentUser?.uid == uid) {
+      _currentUser = _currentUser!.copyWith(
+        payoutsOnHold: hold,
+        payoutHoldReason: cleanReason,
+      );
+    }
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .set({
+            'payoutsOnHold': hold,
+            'payoutHoldReason': cleanReason,
+          }, SetOptions(merge: true))
+          .catchError((_) {});
+    }
+    notifyListeners();
+  }
+
+  /// Creates weekly payout batches for all eligible sellers with verified bank
+  /// details, no active hold, and unpaid Available orders (never double-paying).
+  Future<int> runWeeklyPayouts() async {
+    int created = 0;
+    final sellers = _allUsers.where((u) => u.isSeller).toList();
+    for (final seller in sellers) {
+      if (!seller.bankVerified || seller.payoutsOnHold) continue;
+      final eligibleOrders = _sellerOrders
+          .where(
+            (o) =>
+                o.sellerId == seller.uid &&
+                o.payoutStatus == 'available' &&
+                o.payoutId == null,
+          )
+          .toList();
+      final negAdjustments = _sellerOrders
+          .where((o) => o.sellerId == seller.uid && o.adjustmentPaise < 0)
+          .toList();
+      if (eligibleOrders.isEmpty && seller.sellerBalance <= 0) continue;
+
+      final ordersPaise = eligibleOrders.fold<int>(
+        0,
+        (s, o) => s + (o.sellerNetPaise > 0 ? o.sellerNetPaise : (o.sellerNetAmount * 100).round()),
+      );
+      final adjPaise = negAdjustments.fold<int>(0, (s, o) => s + o.adjustmentPaise);
+      final netPaise = ordersPaise > 0
+          ? (ordersPaise + adjPaise).clamp(0, ordersPaise)
+          : ((seller.sellerBalance * 100).round() + adjPaise).clamp(0, 999999900);
+      if (netPaise <= 0) continue;
+
+      final payoutId =
+          'PAY-${1000 + ((DateTime.now().millisecondsSinceEpoch + created) % 8999)}';
+      final req = PayoutRequestModel(
+        id: payoutId,
+        sellerId: seller.uid,
+        sellerName: seller.shopName.trim().isNotEmpty
+            ? seller.shopName.trim()
+            : seller.name,
+        amount: netPaise / 100.0,
+        upiOrBank: seller.hasBankDetails
+            ? '${seller.bankHolderName} • ${seller.maskedBankAccount} (${seller.bankIfsc})'
+            : seller.sellerUpiOrBank,
+        status: PayoutStatus.pending,
+        orderIds: eligibleOrders.map((o) => o.id).toList(),
+        adjustmentPaise: adjPaise,
+        createdAt: DateTime.now(),
+      );
+      _payoutRequests.insert(0, req);
+
+      // Stamp payoutId on every included order so it can NEVER be paid twice!
+      for (final eo in eligibleOrders) {
+        final i = _sellerOrders.indexWhere((x) => x.id == eo.id);
+        if (i >= 0) {
+          _sellerOrders[i] = _sellerOrders[i].copyWith(
+            payoutId: payoutId,
+            payoutStatus: 'paid',
+          );
+          if (_firebaseReady) {
+            unawaited(
+              FirebaseFirestore.instance
+                  .collection('seller_orders')
+                  .doc(eo.id)
+                  .set({'payoutId': payoutId, 'payoutStatus': 'paid'}, SetOptions(merge: true))
+                  .catchError((_) {}),
+            );
+          }
+        }
+      }
+      // Clear consumed negative adjustments
+      for (final adj in negAdjustments) {
+        final i = _sellerOrders.indexWhere((x) => x.id == adj.id);
+        if (i >= 0) {
+          _sellerOrders[i] = _sellerOrders[i].copyWith(adjustmentPaise: 0);
+          if (_firebaseReady) {
+            unawaited(
+              FirebaseFirestore.instance
+                  .collection('seller_orders')
+                  .doc(adj.id)
+                  .set({'adjustmentPaise': 0}, SetOptions(merge: true))
+                  .catchError((_) {}),
+            );
+          }
+        }
+      }
+
+      final uIdx = _allUsers.indexWhere((u) => u.uid == seller.uid);
+      final deduct = (ordersPaise > 0 ? ordersPaise : netPaise) / 100.0;
+      if (uIdx >= 0) {
+        _allUsers[uIdx] = _allUsers[uIdx].copyWith(
+          sellerBalance:
+              (_allUsers[uIdx].sellerBalance - deduct).clamp(0.0, 9999999.0),
+        );
+      }
+      if (_firebaseReady) {
+        unawaited(
+          FirebaseFirestore.instance
+              .collection('payout_requests')
+              .doc(req.id)
+              .set(req.toMap())
+              .catchError((_) {}),
+        );
+        unawaited(
+          FirebaseFirestore.instance
+              .collection('users')
+              .doc(seller.uid)
+              .set({'sellerBalance': FieldValue.increment(-deduct)}, SetOptions(merge: true))
+              .catchError((_) {}),
+        );
+      }
+      created++;
+    }
+    notifyListeners();
+    return created;
+  }
+
   Future<String?> requestSellerPayout({
     required double amount,
     required String upiOrBank,
@@ -4318,6 +4723,14 @@ function doPost(e) {
     final user = _currentUser;
     if (user == null || !user.isApprovedSeller) {
       return 'Only approved sellers can request payouts.';
+    }
+    if (!user.bankVerified) {
+      return 'Verify your bank details with Admin before requesting a payout.';
+    }
+    if (user.payoutsOnHold) {
+      return user.payoutHoldReason.isNotEmpty
+          ? 'Payouts are on hold: ${user.payoutHoldReason}'
+          : 'Payouts are currently on hold by Admin.';
     }
     if (amount <= 0) return 'Enter a valid payout amount.';
     if (amount > user.sellerBalance) {
@@ -4327,14 +4740,26 @@ function doPost(e) {
       return 'Enter a valid UPI ID or bank account detail.';
     }
 
+    final reqId = 'PAY-${1000 + (DateTime.now().millisecondsSinceEpoch % 8999)}';
+    final unpaidAvailable = _sellerOrders
+        .where(
+          (o) =>
+              o.sellerId == user.uid &&
+              o.payoutStatus == 'available' &&
+              o.payoutId == null,
+        )
+        .toList();
     final req = PayoutRequestModel(
-      id: 'PAY-${1000 + (DateTime.now().millisecondsSinceEpoch % 8999)}',
+      id: reqId,
       sellerId: user.uid,
       sellerName:
           user.shopName.trim().isNotEmpty ? user.shopName.trim() : user.name,
       amount: amount,
-      upiOrBank: upiOrBank.trim(),
+      upiOrBank: user.hasBankDetails
+          ? '${user.bankHolderName} • ${user.maskedBankAccount} (${user.bankIfsc})'
+          : upiOrBank.trim(),
       status: PayoutStatus.pending,
+      orderIds: unpaidAvailable.map((o) => o.id).toList(),
       createdAt: DateTime.now(),
     );
     _payoutRequests.insert(0, req);
@@ -4363,13 +4788,22 @@ function doPost(e) {
     return null;
   }
 
-  Future<void> markPayoutPaid(String requestId, {String note = ''}) async {
+  Future<void> markPayoutPaid(
+    String requestId, {
+    String bankReference = '',
+    String note = '',
+  }) async {
     final idx = _payoutRequests.indexWhere((r) => r.id == requestId);
     if (idx < 0) return;
     final current = _payoutRequests[idx];
-    if (current.status != PayoutStatus.pending) return;
+    if (current.status != PayoutStatus.pending &&
+        current.status != PayoutStatus.failed) {
+      return;
+    }
     final updated = current.copyWith(
       status: PayoutStatus.paid,
+      bankReference: bankReference.trim(),
+      failureReason: '',
       adminNote: note.trim(),
       paidAt: DateTime.now(),
     );
@@ -4384,12 +4818,110 @@ function doPost(e) {
     _sendRemotePush(
       topic: PushNotificationService.userTopic(current.sellerId),
       title: 'Payout Sent • ${formatPrice(current.amount)}',
-      body: note.trim().isNotEmpty
-          ? 'Paid to ${current.upiOrBank}. Note: ${note.trim()}'
-          : 'Your payout has been sent to ${current.upiOrBank}.',
+      body: bankReference.trim().isNotEmpty
+          ? 'Sent to ${current.upiOrBank} • Ref: ${bankReference.trim()}'
+          : (note.trim().isNotEmpty
+              ? 'Paid to ${current.upiOrBank}. Note: ${note.trim()}'
+              : 'Your payout has been sent to ${current.upiOrBank}.'),
       data: {'type': 'payout_paid', 'requestId': requestId},
     );
     notifyListeners();
+  }
+
+  /// Marks a payout failed and puts the amount back into seller's Available balance.
+  Future<void> markPayoutFailed(String requestId, {String reason = ''}) async {
+    final idx = _payoutRequests.indexWhere((r) => r.id == requestId);
+    if (idx < 0) return;
+    final current = _payoutRequests[idx];
+    if (current.status != PayoutStatus.pending) return;
+    final cleanReason = reason.trim().isNotEmpty
+        ? reason.trim()
+        : 'Bank transfer failed — returned to Available';
+    final updated = current.copyWith(
+      status: PayoutStatus.failed,
+      failureReason: cleanReason,
+    );
+    _payoutRequests[idx] = updated;
+
+    // Release payoutId on included orders so they can be retried cleanly
+    for (final soId in current.orderIds) {
+      final sIdx = _sellerOrders.indexWhere((o) => o.id == soId);
+      if (sIdx >= 0 && _sellerOrders[sIdx].payoutId == requestId) {
+        _sellerOrders[sIdx] = _sellerOrders[sIdx].copyWith(
+          clearPayoutId: true,
+          payoutStatus: 'available',
+        );
+        if (_firebaseReady) {
+          unawaited(
+            FirebaseFirestore.instance
+                .collection('seller_orders')
+                .doc(soId)
+                .set({'payoutId': null, 'payoutStatus': 'available'}, SetOptions(merge: true))
+                .catchError((_) {}),
+          );
+        }
+      }
+    }
+
+    final uIdx = _allUsers.indexWhere((u) => u.uid == current.sellerId);
+    if (uIdx >= 0) {
+      _allUsers[uIdx] = _allUsers[uIdx].copyWith(
+        sellerBalance: _allUsers[uIdx].sellerBalance + current.amount,
+      );
+    }
+    if (_currentUser?.uid == current.sellerId) {
+      _currentUser = _currentUser!.copyWith(
+        sellerBalance: _currentUser!.sellerBalance + current.amount,
+      );
+    }
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance
+          .collection('payout_requests')
+          .doc(requestId)
+          .set(updated.toMap(), SetOptions(merge: true))
+          .catchError((_) {});
+      unawaited(
+        FirebaseFirestore.instance
+            .collection('users')
+            .doc(current.sellerId)
+            .set({
+              'sellerBalance': FieldValue.increment(current.amount),
+            }, SetOptions(merge: true))
+            .catchError((_) {}),
+      );
+    }
+    _sendRemotePush(
+      topic: PushNotificationService.userTopic(current.sellerId),
+      title: 'Payout Failed • ${formatPrice(current.amount)}',
+      body: '$cleanReason. Amount is back in Available balance.',
+      data: {'type': 'payout_failed', 'requestId': requestId},
+    );
+    notifyListeners();
+  }
+
+  Future<void> retryFailedPayout(String requestId, {String bankReference = ''}) async {
+    final idx = _payoutRequests.indexWhere((r) => r.id == requestId);
+    if (idx < 0) return;
+    final current = _payoutRequests[idx];
+    if (current.status != PayoutStatus.failed) return;
+    final uIdx = _allUsers.indexWhere((u) => u.uid == current.sellerId);
+    if (uIdx >= 0) {
+      _allUsers[uIdx] = _allUsers[uIdx].copyWith(
+        sellerBalance:
+            (_allUsers[uIdx].sellerBalance - current.amount).clamp(0.0, 9999999.0),
+      );
+    }
+    if (_currentUser?.uid == current.sellerId) {
+      _currentUser = _currentUser!.copyWith(
+        sellerBalance:
+            (_currentUser!.sellerBalance - current.amount).clamp(0.0, 9999999.0),
+      );
+    }
+    await markPayoutPaid(
+      requestId,
+      bankReference: bankReference,
+      note: 'Retried successfully',
+    );
   }
 
   Future<void> rejectPayoutRequest(String requestId, {String note = ''}) async {

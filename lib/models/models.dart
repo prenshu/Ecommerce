@@ -6,7 +6,7 @@ enum SellerApprovalStatus { pending, approved, rejected }
 
 enum ProductApprovalStatus { pending, approved, rejected }
 
-enum PayoutStatus { pending, paid, rejected }
+enum PayoutStatus { pending, paid, failed, rejected }
 
 enum OrderStatus {
   placed,
@@ -14,6 +14,7 @@ enum OrderStatus {
   shipped,
   outForDelivery,
   delivered,
+  completed,
   returnRequested,
   returned,
   refunded,
@@ -32,6 +33,8 @@ extension OrderStatusX on OrderStatus {
         return 'Out for Delivery';
       case OrderStatus.delivered:
         return 'Delivered';
+      case OrderStatus.completed:
+        return 'Completed';
       case OrderStatus.returnRequested:
         return 'Return Requested';
       case OrderStatus.returned:
@@ -52,6 +55,7 @@ extension OrderStatusX on OrderStatus {
       case OrderStatus.outForDelivery:
         return 3;
       case OrderStatus.delivered:
+      case OrderStatus.completed:
       case OrderStatus.returnRequested:
       case OrderStatus.returned:
       case OrderStatus.refunded:
@@ -223,6 +227,12 @@ class AppUser {
     this.sellerBalance = 0.0,
     this.sellerPendingBalance = 0.0,
     this.sellerTotalEarned = 0.0,
+    this.bankHolderName = '',
+    this.bankAccountNumber = '',
+    this.bankIfsc = '',
+    this.bankVerified = false,
+    this.payoutsOnHold = false,
+    this.payoutHoldReason = '',
   });
 
   final String uid;
@@ -253,11 +263,26 @@ class AppUser {
   final double sellerBalance;
   final double sellerPendingBalance;
   final double sellerTotalEarned;
+  final String bankHolderName;
+  final String bankAccountNumber;
+  final String bankIfsc;
+  final bool bankVerified;
+  final bool payoutsOnHold;
+  final String payoutHoldReason;
 
   bool get isAdmin => role == AppRole.admin;
   bool get isSeller => role == AppRole.seller;
   bool get isApprovedSeller =>
       isSeller && sellerStatus == SellerApprovalStatus.approved;
+  bool get hasBankDetails =>
+      bankHolderName.trim().isNotEmpty &&
+      bankAccountNumber.trim().length >= 4 &&
+      bankIfsc.trim().isNotEmpty;
+  String get maskedBankAccount {
+    final clean = bankAccountNumber.replaceAll(RegExp(r'\s+'), '');
+    if (clean.length < 4) return clean.isEmpty ? 'Not added' : clean;
+    return '•••• ${clean.substring(clean.length - 4)}';
+  }
 
   AppUser copyWith({
     String? uid,
@@ -288,6 +313,12 @@ class AppUser {
     double? sellerBalance,
     double? sellerPendingBalance,
     double? sellerTotalEarned,
+    String? bankHolderName,
+    String? bankAccountNumber,
+    String? bankIfsc,
+    bool? bankVerified,
+    bool? payoutsOnHold,
+    String? payoutHoldReason,
   }) {
     return AppUser(
       uid: uid ?? this.uid,
@@ -319,6 +350,12 @@ class AppUser {
       sellerBalance: sellerBalance ?? this.sellerBalance,
       sellerPendingBalance: sellerPendingBalance ?? this.sellerPendingBalance,
       sellerTotalEarned: sellerTotalEarned ?? this.sellerTotalEarned,
+      bankHolderName: bankHolderName ?? this.bankHolderName,
+      bankAccountNumber: bankAccountNumber ?? this.bankAccountNumber,
+      bankIfsc: bankIfsc ?? this.bankIfsc,
+      bankVerified: bankVerified ?? this.bankVerified,
+      payoutsOnHold: payoutsOnHold ?? this.payoutsOnHold,
+      payoutHoldReason: payoutHoldReason ?? this.payoutHoldReason,
     );
   }
 
@@ -352,6 +389,12 @@ class AppUser {
         'sellerBalance': sellerBalance,
         'sellerPendingBalance': sellerPendingBalance,
         'sellerTotalEarned': sellerTotalEarned,
+        'bankHolderName': bankHolderName,
+        'bankAccountNumber': bankAccountNumber,
+        'bankIfsc': bankIfsc,
+        'bankVerified': bankVerified,
+        'payoutsOnHold': payoutsOnHold,
+        'payoutHoldReason': payoutHoldReason,
       };
 
   factory AppUser.fromMap(Map<String, dynamic> map) {
@@ -404,6 +447,12 @@ class AppUser {
       sellerPendingBalance:
           (map['sellerPendingBalance'] as num?)?.toDouble() ?? 0.0,
       sellerTotalEarned: (map['sellerTotalEarned'] as num?)?.toDouble() ?? 0.0,
+      bankHolderName: (map['bankHolderName'] ?? '').toString(),
+      bankAccountNumber: (map['bankAccountNumber'] ?? '').toString(),
+      bankIfsc: (map['bankIfsc'] ?? '').toString(),
+      bankVerified: map['bankVerified'] == true,
+      payoutsOnHold: map['payoutsOnHold'] == true,
+      payoutHoldReason: (map['payoutHoldReason'] ?? '').toString(),
     );
   }
 }
@@ -1412,6 +1461,17 @@ class SellerOrderModel {
     required this.estimatedDelivery,
     required this.history,
     this.payoutStatus = 'held',
+    this.shippingCharge = 0.0,
+    this.grossPaise = 0,
+    this.commissionPaise = 0,
+    this.shippingChargePaise = 0,
+    this.sellerNetPaise = 0,
+    this.adjustmentPaise = 0,
+    this.isCod = false,
+    this.codCashReceived = false,
+    this.deliveredAt,
+    this.returnWindowDays = 7,
+    this.payoutId,
     required this.createdAt,
   });
 
@@ -1427,7 +1487,21 @@ class SellerOrderModel {
   final double grossAmount;
   final double commissionRate;
   final double commissionAmount;
+  final double shippingCharge;
   final double sellerNetAmount;
+  /// Whole-number paise fields for drift-free accounting.
+  final int grossPaise;
+  final int commissionPaise;
+  final int shippingChargePaise;
+  final int sellerNetPaise;
+  /// Negative adjustment applied to the next payout if refunded after payout.
+  final int adjustmentPaise;
+  final bool isCod;
+  final bool codCashReceived;
+  final DateTime? deliveredAt;
+  final int returnWindowDays;
+  /// Set once included in a payout batch so an order can never be paid twice.
+  final String? payoutId;
   final OrderStatus status;
   final String trackingNumber;
   final String estimatedDelivery;
@@ -1436,12 +1510,28 @@ class SellerOrderModel {
   final String payoutStatus;
   final DateTime createdAt;
 
+  DateTime? get returnWindowEndsAt =>
+      deliveredAt?.add(Duration(days: returnWindowDays));
+
+  bool get isEligibleForRelease {
+    if (payoutStatus != 'held' || payoutId != null) return false;
+    if (isCod && !codCashReceived) return false;
+    if (status == OrderStatus.completed) return true;
+    if (status != OrderStatus.delivered || deliveredAt == null) return false;
+    return DateTime.now().isAfter(returnWindowEndsAt!);
+  }
+
   SellerOrderModel copyWith({
     OrderStatus? status,
     String? trackingNumber,
     String? estimatedDelivery,
     List<OrderStatusEvent>? history,
     String? payoutStatus,
+    bool? codCashReceived,
+    DateTime? deliveredAt,
+    String? payoutId,
+    bool clearPayoutId = false,
+    int? adjustmentPaise,
   }) {
     return SellerOrderModel(
       id: id,
@@ -1456,7 +1546,18 @@ class SellerOrderModel {
       grossAmount: grossAmount,
       commissionRate: commissionRate,
       commissionAmount: commissionAmount,
+      shippingCharge: shippingCharge,
       sellerNetAmount: sellerNetAmount,
+      grossPaise: grossPaise,
+      commissionPaise: commissionPaise,
+      shippingChargePaise: shippingChargePaise,
+      sellerNetPaise: sellerNetPaise,
+      adjustmentPaise: adjustmentPaise ?? this.adjustmentPaise,
+      isCod: isCod,
+      codCashReceived: codCashReceived ?? this.codCashReceived,
+      deliveredAt: deliveredAt ?? this.deliveredAt,
+      returnWindowDays: returnWindowDays,
+      payoutId: clearPayoutId ? null : (payoutId ?? this.payoutId),
       status: status ?? this.status,
       trackingNumber: trackingNumber ?? this.trackingNumber,
       estimatedDelivery: estimatedDelivery ?? this.estimatedDelivery,
@@ -1479,7 +1580,18 @@ class SellerOrderModel {
         'grossAmount': grossAmount,
         'commissionRate': commissionRate,
         'commissionAmount': commissionAmount,
+        'shippingCharge': shippingCharge,
         'sellerNetAmount': sellerNetAmount,
+        'grossPaise': grossPaise,
+        'commissionPaise': commissionPaise,
+        'shippingChargePaise': shippingChargePaise,
+        'sellerNetPaise': sellerNetPaise,
+        'adjustmentPaise': adjustmentPaise,
+        'isCod': isCod,
+        'codCashReceived': codCashReceived,
+        'deliveredAt': deliveredAt?.toIso8601String(),
+        'returnWindowDays': returnWindowDays,
+        'payoutId': payoutId,
         'status': status.name,
         'trackingNumber': trackingNumber,
         'estimatedDelivery': estimatedDelivery,
@@ -1490,6 +1602,10 @@ class SellerOrderModel {
 
   factory SellerOrderModel.fromMap(Map<String, dynamic> map) {
     final s = (map['status'] ?? 'placed').toString();
+    final gross = (map['grossAmount'] as num?)?.toDouble() ?? 0.0;
+    final comm = (map['commissionAmount'] as num?)?.toDouble() ?? 0.0;
+    final ship = (map['shippingCharge'] as num?)?.toDouble() ?? 0.0;
+    final net = (map['sellerNetAmount'] as num?)?.toDouble() ?? 0.0;
     return SellerOrderModel(
       id: (map['id'] ?? '').toString(),
       parentOrderId: (map['parentOrderId'] ?? '').toString(),
@@ -1505,10 +1621,26 @@ class SellerOrderModel {
           .whereType<Map>()
           .map((e) => CartItem.fromMap(Map<String, dynamic>.from(e)))
           .toList(),
-      grossAmount: (map['grossAmount'] as num?)?.toDouble() ?? 0.0,
+      grossAmount: gross,
       commissionRate: (map['commissionRate'] as num?)?.toDouble() ?? 0.10,
-      commissionAmount: (map['commissionAmount'] as num?)?.toDouble() ?? 0.0,
-      sellerNetAmount: (map['sellerNetAmount'] as num?)?.toDouble() ?? 0.0,
+      commissionAmount: comm,
+      shippingCharge: ship,
+      sellerNetAmount: net,
+      grossPaise: (map['grossPaise'] as num?)?.toInt() ?? (gross * 100).round(),
+      commissionPaise:
+          (map['commissionPaise'] as num?)?.toInt() ?? (comm * 100).round(),
+      shippingChargePaise:
+          (map['shippingChargePaise'] as num?)?.toInt() ?? (ship * 100).round(),
+      sellerNetPaise:
+          (map['sellerNetPaise'] as num?)?.toInt() ?? (net * 100).round(),
+      adjustmentPaise: (map['adjustmentPaise'] as num?)?.toInt() ?? 0,
+      isCod: map['isCod'] == true,
+      codCashReceived: map['codCashReceived'] == true,
+      deliveredAt: map['deliveredAt'] != null
+          ? DateTime.tryParse(map['deliveredAt'].toString())
+          : null,
+      returnWindowDays: (map['returnWindowDays'] as num?)?.toInt() ?? 7,
+      payoutId: map['payoutId'] as String?,
       status: OrderStatus.values.firstWhere(
         (e) => e.name == s,
         orElse: () => OrderStatus.placed,
@@ -1537,6 +1669,10 @@ class PayoutRequestModel {
     required this.upiOrBank,
     this.status = PayoutStatus.pending,
     this.adminNote = '',
+    this.orderIds = const [],
+    this.bankReference = '',
+    this.failureReason = '',
+    this.adjustmentPaise = 0,
     required this.createdAt,
     this.paidAt,
   });
@@ -1548,12 +1684,18 @@ class PayoutRequestModel {
   final String upiOrBank;
   final PayoutStatus status;
   final String adminNote;
+  final List<String> orderIds;
+  final String bankReference;
+  final String failureReason;
+  final int adjustmentPaise;
   final DateTime createdAt;
   final DateTime? paidAt;
 
   PayoutRequestModel copyWith({
     PayoutStatus? status,
     String? adminNote,
+    String? bankReference,
+    String? failureReason,
     DateTime? paidAt,
   }) {
     return PayoutRequestModel(
@@ -1564,6 +1706,10 @@ class PayoutRequestModel {
       upiOrBank: upiOrBank,
       status: status ?? this.status,
       adminNote: adminNote ?? this.adminNote,
+      orderIds: orderIds,
+      bankReference: bankReference ?? this.bankReference,
+      failureReason: failureReason ?? this.failureReason,
+      adjustmentPaise: adjustmentPaise,
       createdAt: createdAt,
       paidAt: paidAt ?? this.paidAt,
     );
@@ -1577,6 +1723,10 @@ class PayoutRequestModel {
         'upiOrBank': upiOrBank,
         'status': status.name,
         'adminNote': adminNote,
+        'orderIds': orderIds,
+        'bankReference': bankReference,
+        'failureReason': failureReason,
+        'adjustmentPaise': adjustmentPaise,
         'createdAt': createdAt.toIso8601String(),
         'paidAt': paidAt?.toIso8601String(),
       };
@@ -1594,6 +1744,12 @@ class PayoutRequestModel {
         orElse: () => PayoutStatus.pending,
       ),
       adminNote: (map['adminNote'] ?? '').toString(),
+      orderIds: (map['orderIds'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      bankReference: (map['bankReference'] ?? '').toString(),
+      failureReason: (map['failureReason'] ?? '').toString(),
+      adjustmentPaise: (map['adjustmentPaise'] as num?)?.toInt() ?? 0,
       createdAt:
           DateTime.tryParse((map['createdAt'] ?? '').toString()) ??
           DateTime.now(),

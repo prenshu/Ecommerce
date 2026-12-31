@@ -154,8 +154,7 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
         : (_expressDelivery ? AppState.expressShippingFee : baseShip);
     final taxable =
         (afterPromo - pointsPreview.discountUsd).clamp(0.0, double.infinity);
-    final tax = taxable * state.taxRate;
-    final total = taxable + shipping + tax;
+    final total = taxable + shipping;
     final walletApplied = _useWallet ? state.previewWalletUsage(total) : 0.0;
     final amountDue = (total - walletApplied).clamp(0.0, double.infinity);
     final coveredByWallet = _useWallet && amountDue <= 0.005;
@@ -279,8 +278,7 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
         : (_expressDelivery ? AppState.expressShippingFee : baseShip);
     final taxable =
         (afterPromo - pointsPreview.discountUsd).clamp(0.0, double.infinity);
-    final tax = taxable * state.taxRate;
-    final total = taxable + shipping + tax;
+    final total = taxable + shipping;
     final walletApplied = _useWallet ? state.previewWalletUsage(total) : 0.0;
     final amountDue = (total - walletApplied).clamp(0.0, double.infinity);
 
@@ -351,7 +349,6 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
                           subtotal,
                           discount,
                           shipping,
-                          tax,
                           total,
                         ),
                 ),
@@ -368,7 +365,6 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
     double subtotal,
     double discount,
     double shipping,
-    double tax,
     double total,
   ) {
     final remainingFree = (state.freeShippingThreshold - subtotal).clamp(
@@ -673,10 +669,6 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
                     _SummaryRow(
                       'Estimated Shipping',
                       shipping == 0 ? 'FREE' : state.formatPrice(shipping),
-                    ),
-                    _SummaryRow(
-                      'Tax (${(state.taxRate * 100).toStringAsFixed(0)}%)',
-                      state.formatPrice(tax),
                     ),
                     if (_useWallet && state.previewWalletUsage(total) > 0)
                       _SummaryRow(

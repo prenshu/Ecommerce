@@ -426,7 +426,6 @@ Future<Uint8List> buildOrderInvoicePdf(
                       'Shipping',
                       order.shippingFee == 0 ? 'FREE' : money(order.shippingFee),
                     ),
-                    _pdfTotalRow('Tax', money(order.tax)),
                     pw.SizedBox(height: 4),
                     pw.Divider(color: primary, thickness: 1),
                     pw.SizedBox(height: 4),

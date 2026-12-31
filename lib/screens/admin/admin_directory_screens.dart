@@ -548,10 +548,33 @@ class _AdminSellerDetailScreenState extends State<AdminSellerDetailScreen>
                           'Pickup: ${seller.sellerPickupAddress}',
                           style: TextStyle(fontSize: 12, color: tokens.textMuted),
                         ),
-                      if (seller.sellerUpiOrBank.isNotEmpty)
+                      if (seller.hasBankDetails)
                         Text(
-                          'Payout: ${seller.sellerUpiOrBank}',
+                          'Bank: ${seller.bankHolderName} • ${seller.maskedBankAccount} (${seller.bankIfsc}) • ${seller.bankVerified ? 'VERIFIED' : 'UNVERIFIED'}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: seller.bankVerified
+                                ? const Color(0xFF10B981)
+                                : const Color(0xFFD97706),
+                          ),
+                        )
+                      else if (seller.sellerUpiOrBank.isNotEmpty)
+                        Text(
+                          'Payout: ${seller.sellerUpiOrBank} (no bank added)',
                           style: TextStyle(fontSize: 12, color: tokens.textMuted),
+                        ),
+                      if (seller.payoutsOnHold)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            'Payouts held: ${seller.payoutHoldReason.isNotEmpty ? seller.payoutHoldReason : 'Admin hold active'}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFFEF4444),
+                            ),
+                          ),
                         ),
                       if (seller.sellerGst.isNotEmpty)
                         Text(
@@ -628,6 +651,59 @@ class _AdminSellerDetailScreenState extends State<AdminSellerDetailScreen>
                               },
                               child: const Text('Reject'),
                             ),
+                          if (seller.hasBankDetails)
+                            OutlinedButton.icon(
+                              onPressed: () => state.setSellerBankVerified(
+                                seller.uid,
+                                !seller.bankVerified,
+                              ),
+                              icon: Icon(
+                                seller.bankVerified
+                                    ? Icons.verified_user_rounded
+                                    : Icons.account_balance_outlined,
+                                size: 16,
+                                color: seller.bankVerified
+                                    ? const Color(0xFF10B981)
+                                    : const Color(0xFFD97706),
+                              ),
+                              label: Text(
+                                seller.bankVerified
+                                    ? 'Unverify Bank'
+                                    : 'Verify Bank',
+                              ),
+                            ),
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              if (seller.payoutsOnHold) {
+                                await state.setSellerPayoutHold(
+                                  seller.uid,
+                                  false,
+                                );
+                                return;
+                              }
+                              final reason = await _promptAdminRejectReason(
+                                context,
+                                'Hold Payouts for "$shopName"',
+                              );
+                              if (reason == null) return;
+                              await state.setSellerPayoutHold(
+                                seller.uid,
+                                true,
+                                reason: reason,
+                              );
+                            },
+                            icon: Icon(
+                              seller.payoutsOnHold
+                                  ? Icons.lock_open_rounded
+                                  : Icons.pause_circle_outline_rounded,
+                              size: 16,
+                            ),
+                            label: Text(
+                              seller.payoutsOnHold
+                                  ? 'Release Hold'
+                                  : 'Hold Payouts',
+                            ),
+                          ),
                           OutlinedButton.icon(
                             onPressed: () => state.setUserDisabled(
                               seller.uid,

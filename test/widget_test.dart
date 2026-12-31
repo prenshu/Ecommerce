@@ -1246,7 +1246,8 @@ void main() {
         closeTo(techSO.commissionAmount + fashionSO.commissionAmount, 0.05),
       );
 
-      // Seller delivers order -> payout becomes available & balance credited
+      // Seller delivers order -> stays Pending during return window,
+      // then moves to Available once Completed (with verified bank details).
       await state.updateUserProfile(
         const AppUser(
           uid: 'seller-kinetix',
@@ -1256,13 +1257,26 @@ void main() {
           shopName: 'Kinetix Electronics',
           sellerStatus: SellerApprovalStatus.approved,
           sellerPendingBalance: 10000,
+          bankHolderName: 'Kinetix Electronics',
+          bankAccountNumber: '123456789012',
+          bankIfsc: 'HDFC0001234',
+          bankVerified: true,
         ),
       );
       await state.updateSellerOrderStatus(
         techSO.id,
         status: OrderStatus.delivered,
       );
-      expect(state.currentUser!.sellerBalance, closeTo(techSO.sellerNetAmount, 0.05));
+      expect(state.currentUser!.sellerBalance, 0.0);
+
+      await state.updateSellerOrderStatus(
+        techSO.id,
+        status: OrderStatus.completed,
+      );
+      expect(
+        state.currentUser!.sellerBalance,
+        closeTo(techSO.sellerNetAmount, 0.05),
+      );
 
       // Seller requests payout -> deducted from available balance
       final payErr = await state.requestSellerPayout(
@@ -1273,9 +1287,13 @@ void main() {
       expect(state.payoutRequests.length, 1);
       expect(state.payoutRequests.first.status, PayoutStatus.pending);
 
-      // Admin marks payout paid
-      await state.markPayoutPaid(state.payoutRequests.first.id);
+      // Admin marks payout paid with bank reference
+      await state.markPayoutPaid(
+        state.payoutRequests.first.id,
+        bankReference: 'UTR123456',
+      );
       expect(state.payoutRequests.first.status, PayoutStatus.paid);
+      expect(state.payoutRequests.first.bankReference, 'UTR123456');
     },
   );
 

@@ -522,12 +522,18 @@ class _SlidingPillNavBarState extends State<SlidingPillNavBar>
   void didUpdateWidget(covariant SlidingPillNavBar oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.selectedIndex != widget.selectedIndex) {
+      final target = widget.selectedIndex.toDouble();
+      // If a drag-release just started gliding to this exact target, keep it seamless.
+      if (_glideCtrl.isAnimating && (_toIndex - target).abs() < 0.001) {
+        _hoveredIndex = widget.selectedIndex;
+        return;
+      }
       final t = Curves.easeInOutCubic.transform(_glideCtrl.value);
       _fromIndex = _fromIndex + (_toIndex - _fromIndex) * t;
-      _toIndex = widget.selectedIndex.toDouble();
+      _toIndex = target;
       _hoveredIndex = widget.selectedIndex;
       final distance = (_toIndex - _fromIndex).abs();
-      final ms = (300 + distance * 70).round().clamp(340, 540);
+      final ms = (280 + distance * 55).round().clamp(300, 480);
       _glideCtrl.duration = Duration(milliseconds: ms);
       _glideCtrl.forward(from: 0.0);
       if (!_pointerActive) {
@@ -622,9 +628,11 @@ class _SlidingPillNavBarState extends State<SlidingPillNavBar>
   void _onPointerEnd(int pointer, {bool commit = true, int count = 5}) {
     if (pointer != _activePointer) return;
     final targetIdx = _hoveredIndex.clamp(0, count - 1);
-    final draggedToOther = _isDragging && targetIdx != _downIndex;
+    final wasDragging = _isDragging;
+    final draggedToOther = wasDragging && targetIdx != _downIndex;
     final releaseCenter = _dragCenterX;
-    final releaseIdx = (releaseCenter / _slotW - 0.5).clamp(0.0, (count - 1).toDouble());
+    final releaseIdx =
+        (releaseCenter / _slotW - 0.5).clamp(0.0, (count - 1).toDouble());
 
     _activePointer = null;
     _pointerActive = false;
@@ -632,11 +640,18 @@ class _SlidingPillNavBarState extends State<SlidingPillNavBar>
     _dragPullY = 0.0;
     _dragVelocityX = 0.0;
 
-    // Glide cleanly from where the user lifted their finger onto the target tab
-    _fromIndex = releaseIdx;
-    _toIndex = targetIdx.toDouble();
-    _glideCtrl.duration = const Duration(milliseconds: 280);
-    _glideCtrl.forward(from: 0.0);
+    // Only glide from finger-lift position after an actual drag.
+    // For pure taps, leave _fromIndex/_toIndex untouched so didUpdateWidget
+    // smoothly glides the pill from the currently active tab to the tapped tab.
+    if (wasDragging) {
+      final dest = commit ? targetIdx.toDouble() : widget.selectedIndex.toDouble();
+      _fromIndex = releaseIdx;
+      _toIndex = dest;
+      final distance = (_toIndex - _fromIndex).abs();
+      final ms = (240 + distance * 50).round().clamp(240, 420);
+      _glideCtrl.duration = Duration(milliseconds: ms);
+      _glideCtrl.forward(from: 0.0);
+    }
 
     _liftCtrl.animateWith(
       SpringSimulation(

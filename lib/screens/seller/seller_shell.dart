@@ -1,7 +1,7 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -1095,106 +1095,339 @@ class _SellerProductsTabState extends State<_SellerProductsTab> {
 class _SellerOrdersTab extends StatelessWidget {
   const _SellerOrdersTab();
 
+  Color _statusColor(OrderStatus s) => switch (s) {
+        OrderStatus.placed => const Color(0xFF3B82F6),
+        OrderStatus.packed => const Color(0xFF6366F1),
+        OrderStatus.shipped => const Color(0xFF0EA5E9),
+        OrderStatus.outForDelivery => const Color(0xFFF59E0B),
+        OrderStatus.delivered => const Color(0xFF10B981),
+        OrderStatus.completed => const Color(0xFF059669),
+        OrderStatus.returnRequested => const Color(0xFFF97316),
+        OrderStatus.returned => const Color(0xFF8B5CF6),
+        OrderStatus.refunded => const Color(0xFFEF4444),
+      };
+
   Future<void> _editTracking(
     BuildContext context,
     AppState state,
     SellerOrderModel order,
   ) async {
     const stages = [
-      OrderStatus.placed,
-      OrderStatus.packed,
-      OrderStatus.shipped,
-      OrderStatus.outForDelivery,
-      OrderStatus.delivered,
+      (OrderStatus.placed, 'Placed', Icons.receipt_long_outlined),
+      (OrderStatus.packed, 'Packed', Icons.inventory_2_outlined),
+      (OrderStatus.shipped, 'Shipped', Icons.local_shipping_outlined),
+      (OrderStatus.outForDelivery, 'Out', Icons.delivery_dining_outlined),
+      (OrderStatus.delivered, 'Delivered', Icons.check_circle_outline),
     ];
-    final currentIdx = stages.indexOf(order.status);
-    final allowedStages = currentIdx >= 0
-        ? stages.sublist(currentIdx)
-        : stages;
-    OrderStatus selected =
-        allowedStages.contains(order.status) ? order.status : allowedStages.first;
+    final currentIdx = stages.indexWhere((s) => s.$1 == order.status);
+    OrderStatus selected = order.status;
+    if (currentIdx < 0 && order.status == OrderStatus.completed) {
+      selected = OrderStatus.completed;
+    }
     final trackCtrl = TextEditingController(text: order.trackingNumber);
     final etaCtrl = TextEditingController(text: order.estimatedDelivery);
     final noteCtrl = TextEditingController();
+    const etaPresets = ['Today', 'Tomorrow', '2 Days', '3–5 Days'];
 
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            6,
-            20,
-            MediaQuery.viewInsetsOf(ctx).bottom + 24,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Update Shipping • ${order.id}',
-                style: const TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<OrderStatus>(
-                initialValue: selected,
-                decoration: const InputDecoration(labelText: 'Stage'),
-                items: allowedStages
-                    .map(
-                      (s) => DropdownMenuItem(value: s, child: Text(s.label)),
-                    )
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) setModalState(() => selected = v);
-                },
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: trackCtrl,
-                decoration:
-                    const InputDecoration(labelText: 'Tracking / AWB Number'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: etaCtrl,
-                decoration: const InputDecoration(labelText: 'ETA'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: noteCtrl,
-                decoration: const InputDecoration(labelText: 'Note (optional)'),
-              ),
-              const SizedBox(height: 12),
-              BuyPrimaryButton(
-                label: 'Save Tracking Update',
-                onPressed: () async {
-                  final messenger = ScaffoldMessenger.of(context);
-                  final err = await state.updateSellerOrderStatus(
-                    order.id,
-                    status: selected,
-                    trackingNumber: trackCtrl.text,
-                    estimatedDelivery: etaCtrl.text,
-                    customNote: noteCtrl.text,
-                  );
-                  if (!ctx.mounted) return;
-                  Navigator.pop(ctx);
-                  messenger.showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        err ?? 'Order updated to ${selected.label}.',
+        builder: (ctx, setModalState) {
+          final tokens = ctx.storeTokens;
+          final badgeColor = _statusColor(order.status);
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              4,
+              20,
+              MediaQuery.viewInsetsOf(ctx).bottom + 24,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Header
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Update Status & Tracking',
+                              style: TextStyle(
+                                fontSize: 19,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                            Text(
+                              '${order.id} • ${order.buyerName}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: tokens.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: badgeColor.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          order.status.label,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: badgeColor,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Order Summary Card
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: tokens.surfaceSubtle,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: tokens.borderColor),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          order.shippingAddress.formatted,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: tokens.textMuted,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              '${order.items.length} item(s) • ${order.isCod ? (order.codCashReceived ? 'COD Collected' : 'COD Pending') : 'Prepaid'}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              'Net: ${state.formatPrice(order.sellerNetAmount)}',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w900,
+                                color: Color(0xFF059669),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Interactive Stage Stepper
+                  const Text(
+                    'Order Stage',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: List.generate(stages.length, (i) {
+                      final st = stages[i];
+                      final isPast = currentIdx >= 0 && i < currentIdx;
+                      final isCompletedOrder =
+                          order.status == OrderStatus.completed;
+                      final isSelected = selected == st.$1;
+                      final isDisabled = isPast || isCompletedOrder;
+                      final activeColor =
+                          isSelected ? tokens.buyActionColor : const Color(0xFF10B981);
+                      return Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            right: i < stages.length - 1 ? 6 : 0,
+                          ),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: isDisabled
+                                ? null
+                                : () => setModalState(() => selected = st.$1),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 9,
+                                horizontal: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? activeColor.withValues(alpha: 0.14)
+                                    : (isPast || isCompletedOrder
+                                        ? const Color(0xFF10B981)
+                                            .withValues(alpha: 0.08)
+                                        : tokens.surfaceCard),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: isSelected
+                                      ? activeColor
+                                      : (isPast || isCompletedOrder
+                                          ? const Color(0xFF10B981)
+                                              .withValues(alpha: 0.35)
+                                          : tokens.borderColor),
+                                  width: isSelected ? 1.6 : 1,
+                                ),
+                              ),
+                              child: Column(
+                                children: [
+                                  Icon(
+                                    (isPast || isCompletedOrder)
+                                        ? Icons.check_circle_rounded
+                                        : st.$3,
+                                    size: 18,
+                                    color: isSelected
+                                        ? activeColor
+                                        : (isPast || isCompletedOrder
+                                            ? const Color(0xFF10B981)
+                                            : tokens.textMuted),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    st.$2,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: isSelected
+                                          ? FontWeight.w900
+                                          : FontWeight.w600,
+                                      color: isSelected
+                                          ? activeColor
+                                          : (isDisabled
+                                              ? tokens.textMuted
+                                              : tokens.textPrimary),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Editable Tracking / AWB Number
+                  TextField(
+                    controller: trackCtrl,
+                    decoration: InputDecoration(
+                      labelText: 'Tracking / AWB Number',
+                      helperText:
+                          'Editable — update with real courier AWB when shipping',
+                      prefixIcon: const Icon(Icons.qr_code_2_rounded, size: 20),
+                      suffixIcon: IconButton(
+                        tooltip: 'Copy tracking number',
+                        icon: const Icon(Icons.copy_rounded, size: 18),
+                        onPressed: () {
+                          Clipboard.setData(
+                            ClipboardData(text: trackCtrl.text.trim()),
+                          );
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Tracking number copied!'),
+                            ),
+                          );
+                        },
                       ),
                     ),
-                  );
-                },
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Quick ETA chips + input
+                  const Text(
+                    'Estimated Delivery (ETA)',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: etaPresets
+                        .map(
+                          (preset) => ChoiceChip(
+                            label: Text(preset),
+                            selected: etaCtrl.text.trim() == preset,
+                            onSelected: (_) =>
+                                setModalState(() => etaCtrl.text = preset),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: etaCtrl,
+                    onChanged: (_) => setModalState(() {}),
+                    decoration: const InputDecoration(
+                      labelText: 'Custom ETA',
+                      prefixIcon: Icon(Icons.schedule_outlined, size: 20),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Optional Note
+                  TextField(
+                    controller: noteCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Update Note (optional)',
+                      hintText: 'e.g. Dispatched via Delhivery Express',
+                      prefixIcon: Icon(Icons.notes_rounded, size: 20),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  BuyPrimaryButton(
+                    label: 'Save Update • ${selected.label}',
+                    icon: Icons.check_rounded,
+                    onPressed: () async {
+                      final messenger = ScaffoldMessenger.of(context);
+                      final err = await state.updateSellerOrderStatus(
+                        order.id,
+                        status: selected,
+                        trackingNumber: trackCtrl.text,
+                        estimatedDelivery: etaCtrl.text,
+                        customNote: noteCtrl.text,
+                      );
+                      if (!ctx.mounted) return;
+                      Navigator.pop(ctx);
+                      messenger.showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            err ?? 'Order updated to ${selected.label}.',
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
               ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     ).whenComplete(() {
       trackCtrl.dispose();
@@ -1234,6 +1467,12 @@ class _SellerOrdersTab extends StatelessWidget {
                     separatorBuilder: (_, _) => const SizedBox(height: 10),
                     itemBuilder: (_, i) {
                       final o = orders[i];
+                      final stColor = _statusColor(o.status);
+                      final quickNext = switch (o.status) {
+                        OrderStatus.placed => (OrderStatus.packed, 'Accept & Pack'),
+                        OrderStatus.packed => (OrderStatus.shipped, 'Mark Shipped'),
+                        _ => null,
+                      };
                       return ThemeSurfaceCard(
                         padding: const EdgeInsets.all(14),
                         child: Column(
@@ -1244,51 +1483,161 @@ class _SellerOrdersTab extends StatelessWidget {
                                 Expanded(
                                   child: Text(
                                     '${o.id} • ${o.buyerName}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w900,
+                                      fontSize: 14.5,
                                     ),
                                   ),
                                 ),
-                                Chip(
-                                  label: Text(
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 3.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: stColor.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
                                     o.status.label,
-                                    style: const TextStyle(fontSize: 11),
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: stColor,
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
-                            Text(
-                              'Gross: ${state.formatPrice(o.grossAmount)} • Fee: -${state.formatPrice(o.commissionAmount)} • You earn: ${state.formatPrice(o.sellerNetAmount)}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                                color: Color(0xFF059669),
+                            const SizedBox(height: 6),
+                            // Order Breakdown Strip (Price, Commission, Shipping, Net)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
                               ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Tracking: ${o.trackingNumber} • ${o.shippingAddress.formatted}',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: tokens.textMuted,
+                              decoration: BoxDecoration(
+                                color: tokens.surfaceSubtle,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Row(
+                                children: [
+                                  _BreakdownCell(
+                                    label: 'Price',
+                                    value: state.formatPrice(o.grossAmount),
+                                  ),
+                                  _BreakdownCell(
+                                    label: 'Fee',
+                                    value: '-${state.formatPrice(o.commissionAmount)}',
+                                  ),
+                                  _BreakdownCell(
+                                    label: 'Ship',
+                                    value: '-${state.formatPrice(o.shippingCharge)}',
+                                  ),
+                                  _BreakdownCell(
+                                    label: 'Net',
+                                    value: state.formatPrice(o.sellerNetAmount),
+                                    highlight: true,
+                                  ),
+                                ],
                               ),
                             ),
                             const SizedBox(height: 6),
-                            ...o.items.map(
-                              (it) => Text(
-                                '• ${it.quantity} × ${it.product.name} (${it.selectedVariant})',
-                                style: const TextStyle(fontSize: 12),
-                              ),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${o.items.length} item(s) • ${o.trackingNumber}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: tokens.textMuted,
+                                    ),
+                                  ),
+                                ),
+                                if (o.isCod)
+                                  Text(
+                                    o.codCashReceived
+                                        ? 'COD Received'
+                                        : 'COD Pending',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: o.codCashReceived
+                                          ? const Color(0xFF10B981)
+                                          : const Color(0xFFF59E0B),
+                                    ),
+                                  )
+                                else
+                                  Text(
+                                    'Payout: ${o.payoutStatus.toUpperCase()}',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: tokens.secondaryAccent,
+                                    ),
+                                  ),
+                              ],
                             ),
                             const SizedBox(height: 10),
-                            OutlinedButton.icon(
-                              onPressed: () =>
-                                  _editTracking(context, state, o),
-                              icon: const Icon(
-                                Icons.local_shipping_outlined,
-                                size: 16,
-                              ),
-                              label: const Text('Update Status & Tracking'),
+                            Row(
+                              children: [
+                                if (quickNext != null) ...[
+                                  Expanded(
+                                    child: BuyPrimaryButton(
+                                      label: quickNext.$2,
+                                      compact: true,
+                                      onPressed: () async {
+                                        final messenger =
+                                            ScaffoldMessenger.of(context);
+                                        final err = await state
+                                            .updateSellerOrderStatus(
+                                          o.id,
+                                          status: quickNext.$1,
+                                        );
+                                        messenger.showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              err ??
+                                                  '${o.id} moved to ${quickNext.$1.label}.',
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 9,
+                                      ),
+                                    ),
+                                    onPressed: () =>
+                                        _editTracking(context, state, o),
+                                    icon: const Icon(
+                                      Icons.local_shipping_outlined,
+                                      size: 16,
+                                    ),
+                                    label: const Text(
+                                      'Update & Track',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -1302,10 +1651,137 @@ class _SellerOrdersTab extends StatelessWidget {
   }
 }
 
+class _BreakdownCell extends StatelessWidget {
+  const _BreakdownCell({
+    required this.label,
+    required this.value,
+    this.highlight = false,
+  });
+
+  final String label;
+  final String value;
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.storeTokens;
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(fontSize: 10, color: tokens.textMuted),
+          ),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w900,
+                color: highlight ? const Color(0xFF059669) : tokens.textPrimary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 // ==================== 4. SELLER EARNINGS & PAYOUTS ====================
 
 class _SellerEarningsTab extends StatelessWidget {
   const _SellerEarningsTab();
+
+  Future<void> _editBankModal(BuildContext context, AppState state) async {
+    final user = state.currentUser;
+    if (user == null) return;
+    final holderCtrl = TextEditingController(text: user.bankHolderName);
+    final acctCtrl = TextEditingController(text: user.bankAccountNumber);
+    final ifscCtrl = TextEditingController(text: user.bankIfsc);
+    final key = GlobalKey<FormState>();
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Bank Account Details'),
+        content: SingleChildScrollView(
+          child: Form(
+            key: key,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: holderCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Account Holder Name',
+                  ),
+                  validator: (v) =>
+                      Validators.requiredField(v, 'Holder name'),
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  controller: acctCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Account Number',
+                    helperText: 'Only last 4 digits are displayed publicly',
+                  ),
+                  validator: (v) => (v ?? '').trim().length < 6
+                      ? 'Enter a valid account number'
+                      : null,
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  controller: ifscCtrl,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(labelText: 'IFSC Code'),
+                  validator: (v) => (v ?? '').trim().length < 8
+                      ? 'Enter a valid IFSC code'
+                      : null,
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              if (!(key.currentState?.validate() ?? false)) return;
+              final messenger = ScaffoldMessenger.of(context);
+              final err = await state.updateSellerBankDetails(
+                holderName: holderCtrl.text,
+                accountNumber: acctCtrl.text,
+                ifsc: ifscCtrl.text,
+              );
+              if (!ctx.mounted) return;
+              Navigator.pop(ctx);
+              messenger.showSnackBar(
+                SnackBar(
+                  content: Text(
+                    err ?? 'Bank details saved! Pending Admin verification.',
+                  ),
+                ),
+              );
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    ).whenComplete(() {
+      holderCtrl.dispose();
+      acctCtrl.dispose();
+      ifscCtrl.dispose();
+    });
+  }
 
   Future<void> _requestPayoutModal(BuildContext context, AppState state) async {
     final user = state.currentUser;
@@ -1313,7 +1789,11 @@ class _SellerEarningsTab extends StatelessWidget {
     final amountCtrl = TextEditingController(
       text: user.sellerBalance > 0 ? user.sellerBalance.toStringAsFixed(0) : '',
     );
-    final upiCtrl = TextEditingController(text: user.sellerUpiOrBank);
+    final upiCtrl = TextEditingController(
+      text: user.hasBankDetails
+          ? '${user.bankHolderName} • ${user.maskedBankAccount}'
+          : user.sellerUpiOrBank,
+    );
     final key = GlobalKey<FormState>();
 
     await showDialog<void>(
@@ -1340,8 +1820,9 @@ class _SellerEarningsTab extends StatelessWidget {
               TextFormField(
                 controller: upiCtrl,
                 decoration: const InputDecoration(
-                  labelText: 'UPI ID / Bank Account',
+                  labelText: 'Verified Payout Account',
                 ),
+                readOnly: user.hasBankDetails,
                 validator: (v) => Validators.requiredField(v, 'UPI / Bank'),
               ),
             ],
@@ -1384,6 +1865,13 @@ class _SellerEarningsTab extends StatelessWidget {
     final user = state.currentUser;
     final tokens = context.storeTokens;
     final payouts = state.currentSellerPayouts;
+    final totalPaid = payouts
+        .where((p) => p.status == PayoutStatus.paid)
+        .fold<double>(0.0, (s, p) => s + p.amount);
+    final bankVerified = user?.bankVerified ?? false;
+    final onHold = user?.payoutsOnHold ?? false;
+    final canWithdraw =
+        (user?.sellerBalance ?? 0) > 0 && bankVerified && !onHold;
 
     return SafeArea(
       child: ListView(
@@ -1394,42 +1882,169 @@ class _SellerEarningsTab extends StatelessWidget {
             style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
           ),
           const SizedBox(height: 12),
-          ThemeSurfaceCard(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Available for Withdrawal',
-                  style: TextStyle(fontSize: 12, color: tokens.textMuted),
-                ),
-                Text(
-                  state.formatPrice(user?.sellerBalance ?? 0),
-                  style: const TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w900,
-                    color: Color(0xFF10B981),
+
+          if (onHold)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEF4444).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: const Color(0xFFEF4444).withValues(alpha: 0.35),
                   ),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  'Pending (in transit): ${state.formatPrice(user?.sellerPendingBalance ?? 0)} • Lifetime Net: ${state.formatPrice(user?.sellerTotalEarned ?? 0)}',
-                  style: TextStyle(fontSize: 12, color: tokens.textMuted),
+                child: Text(
+                  'Payouts on hold: ${user!.payoutHoldReason.isNotEmpty ? user.payoutHoldReason : 'Contact Admin support.'}',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFFEF4444),
+                  ),
                 ),
-                const SizedBox(height: 12),
-                BuyPrimaryButton(
-                  label: 'Request Withdrawal',
-                  icon: Icons.account_balance_outlined,
-                  onPressed: (user?.sellerBalance ?? 0) > 0
-                      ? () => _requestPayoutModal(context, state)
-                      : null,
+              ),
+            ),
+
+          // 2x2 Earnings Summary
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            crossAxisSpacing: 10,
+            mainAxisSpacing: 10,
+            childAspectRatio: 1.75,
+            children: [
+              _MiniKpi(
+                label: 'Available Balance',
+                value: state.formatPrice(user?.sellerBalance ?? 0),
+                icon: Icons.account_balance_wallet_outlined,
+                color: const Color(0xFF10B981),
+                onTap: () {},
+              ),
+              _MiniKpi(
+                label: 'Pending Balance',
+                value: state.formatPrice(user?.sellerPendingBalance ?? 0),
+                icon: Icons.hourglass_top_rounded,
+                color: const Color(0xFFF59E0B),
+                onTap: () {},
+              ),
+              _MiniKpi(
+                label: 'Next Payout',
+                value: DateFormat('EEE, d MMM').format(state.nextPayoutDate),
+                icon: Icons.event_outlined,
+                color: tokens.buyActionColor,
+                onTap: () {},
+              ),
+              _MiniKpi(
+                label: 'Total Paid',
+                value: state.formatPrice(totalPaid),
+                icon: Icons.check_circle_outline,
+                color: const Color(0xFF6366F1),
+                onTap: () {},
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Bank Details Card (masked last 4 digits)
+          ThemeSurfaceCard(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.account_balance_outlined, size: 20),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Bank Details',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w900,
+                          fontSize: 15,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: (bankVerified
+                                ? const Color(0xFF10B981)
+                                : const Color(0xFFF59E0B))
+                            .withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        bankVerified ? 'VERIFIED' : 'PENDING',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w900,
+                          color: bankVerified
+                              ? const Color(0xFF10B981)
+                              : const Color(0xFFD97706),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
+                const SizedBox(height: 8),
+                if (user != null && user.hasBankDetails) ...[
+                  Text(
+                    user.bankHolderName,
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  Text(
+                    'A/C ${user.maskedBankAccount} • IFSC ${user.bankIfsc}',
+                    style: TextStyle(fontSize: 12, color: tokens.textMuted),
+                  ),
+                ] else
+                  Text(
+                    'Add your bank account to receive weekly payouts.',
+                    style: TextStyle(fontSize: 12, color: tokens.textMuted),
+                  ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () => _editBankModal(context, state),
+                      icon: const Icon(Icons.edit_outlined, size: 16),
+                      label: Text(
+                        user?.hasBankDetails == true
+                            ? 'Update Bank'
+                            : 'Add Bank',
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: BuyPrimaryButton(
+                        label: 'Request Payout',
+                        compact: true,
+                        onPressed: canWithdraw
+                            ? () => _requestPayoutModal(context, state)
+                            : null,
+                      ),
+                    ),
+                  ],
+                ),
+                if (!bankVerified)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      'Payouts are blocked until Admin verifies your bank account.',
+                      style: TextStyle(fontSize: 11, color: tokens.textMuted),
+                    ),
+                  ),
               ],
             ),
           ),
           const SizedBox(height: 16),
+
           const Text(
-            'Payout Requests',
+            'Payout History',
             style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900),
           ),
           const SizedBox(height: 8),
@@ -1437,48 +2052,87 @@ class _SellerEarningsTab extends StatelessWidget {
             ThemeSurfaceCard(
               padding: const EdgeInsets.all(14),
               child: Text(
-                'No payout requests yet.',
-                style: TextStyle(color: tokens.textMuted),
+                'No payouts yet. Earnings move to Available ${state.returnWindowDays} days after delivery.',
+                style: TextStyle(color: tokens.textMuted, fontSize: 12.5),
               ),
             )
           else
             ...payouts.map(
-              (r) => Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: ThemeSurfaceCard(
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+              (r) {
+                final stColor = switch (r.status) {
+                  PayoutStatus.paid => const Color(0xFF10B981),
+                  PayoutStatus.failed => const Color(0xFFEF4444),
+                  PayoutStatus.rejected => const Color(0xFFEF4444),
+                  PayoutStatus.pending => const Color(0xFFF59E0B),
+                };
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: ThemeSurfaceCard(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
                           children: [
-                            Text(
-                              '${r.id} • ${state.formatPrice(r.amount)}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
+                            Expanded(
+                              child: Text(
+                                '${r.id} • ${state.formatPrice(r.amount)}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                ),
                               ),
                             ),
-                            Text(
-                              '${r.upiOrBank} • ${DateFormat('MMM d, yyyy').format(r.createdAt)}',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: tokens.textMuted,
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: stColor.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                r.status.name.toUpperCase(),
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w900,
+                                  color: stColor,
+                                ),
                               ),
                             ),
                           ],
                         ),
-                      ),
-                      Chip(
-                        label: Text(
-                          r.status.name.toUpperCase(),
-                          style: const TextStyle(fontSize: 10.5),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${DateFormat('MMM d, yyyy').format(r.createdAt)} • ${r.orderIds.isEmpty ? 'Balance withdrawal' : '${r.orderIds.length} order(s)'}',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: tokens.textMuted,
+                          ),
                         ),
-                      ),
-                    ],
+                        if (r.bankReference.isNotEmpty)
+                          Text(
+                            'Ref: ${r.bankReference}',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF10B981),
+                            ),
+                          ),
+                        if (r.failureReason.isNotEmpty)
+                          Text(
+                            'Reason: ${r.failureReason}',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFFEF4444),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
         ],
       ),

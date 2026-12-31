@@ -342,11 +342,14 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
 
   Future<void> _editStoreConfigModal(AppState state) async {
     final storeCtrl = TextEditingController(text: state.storeName);
-    final taxCtrl = TextEditingController(
-      text: (state.taxRate * 100).toStringAsFixed(1),
-    );
     final shipCtrl = TextEditingController(
       text: state.freeShippingThreshold.toStringAsFixed(0),
+    );
+    final sellerShipCtrl = TextEditingController(
+      text: state.sellerShippingCharge.toStringAsFixed(0),
+    );
+    final returnWinCtrl = TextEditingController(
+      text: '${state.returnWindowDays}',
     );
     final lowStockCtrl = TextEditingController(
       text: '${state.lowStockThreshold}',
@@ -354,100 +357,139 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
     final downloadUrlCtrl = TextEditingController(
       text: state.androidDownloadUrl,
     );
+    int payoutDay = state.payoutWeekday;
     final key = GlobalKey<FormState>();
 
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Storefront Settings'),
-        content: SingleChildScrollView(
-          child: Form(
-            key: key,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-              TextFormField(
-                controller: storeCtrl,
-                decoration: const InputDecoration(labelText: 'Store Name'),
-                validator: (v) => Validators.requiredField(v, 'Store Name'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Storefront Settings'),
+          content: SingleChildScrollView(
+            child: Form(
+              key: key,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                    controller: storeCtrl,
+                    decoration: const InputDecoration(labelText: 'Store Name'),
+                    validator: (v) => Validators.requiredField(v, 'Store Name'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    controller: shipCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Free Shipping Threshold (₹)',
+                    ),
+                    validator: (v) =>
+                        Validators.positivePrice(v, label: 'Threshold'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    controller: sellerShipCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Seller Shipping Charge (₹)',
+                      helperText: 'Deducted per seller order (e.g. ₹50)',
+                    ),
+                    validator: (v) =>
+                        Validators.nonNegativeInt(v, label: 'Shipping'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    controller: returnWinCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Return Window (days)',
+                      helperText: 'Days after delivery before payout unlocks',
+                    ),
+                    validator: (v) =>
+                        Validators.nonNegativeInt(v, label: 'Return window'),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<int>(
+                    initialValue: payoutDay,
+                    decoration: const InputDecoration(
+                      labelText: 'Weekly Payout Day',
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 1, child: Text('Monday')),
+                      DropdownMenuItem(value: 2, child: Text('Tuesday')),
+                      DropdownMenuItem(value: 3, child: Text('Wednesday')),
+                      DropdownMenuItem(value: 4, child: Text('Thursday')),
+                      DropdownMenuItem(value: 5, child: Text('Friday')),
+                      DropdownMenuItem(value: 6, child: Text('Saturday')),
+                      DropdownMenuItem(value: 7, child: Text('Sunday')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => payoutDay = v);
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    controller: lowStockCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Low Stock Alert Threshold',
+                    ),
+                    validator: (v) =>
+                        Validators.nonNegativeInt(v, label: 'Threshold'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    controller: downloadUrlCtrl,
+                    keyboardType: TextInputType.url,
+                    decoration: const InputDecoration(
+                      labelText: 'Android Download URL (Optional)',
+                      hintText: 'https://github.com/.../snapmart.apk',
+                      helperText: 'Updates the website Download button live',
+                    ),
+                    validator: (v) {
+                      final trimmed = (v ?? '').trim();
+                      if (trimmed.isEmpty) return null;
+                      final uri = Uri.tryParse(trimmed);
+                      if (uri == null ||
+                          (uri.scheme != 'https' && uri.scheme != 'http') ||
+                          uri.host.isEmpty) {
+                        return 'Enter a valid http/https URL or leave blank';
+                      }
+                      return null;
+                    },
+                  ),
+                ],
               ),
-              const SizedBox(height: 8),
-              TextFormField(
-                controller: taxCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Sales Tax (%)'),
-                validator: (v) => Validators.positivePrice(v, label: 'Tax %'),
-              ),
-              const SizedBox(height: 8),
-              TextFormField(
-                controller: shipCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Free Shipping Threshold (₹)',
-                ),
-                validator: (v) =>
-                    Validators.positivePrice(v, label: 'Threshold'),
-              ),
-              const SizedBox(height: 8),
-              TextFormField(
-                controller: lowStockCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Low Stock Alert Threshold',
-                ),
-                validator: (v) =>
-                    Validators.nonNegativeInt(v, label: 'Threshold'),
-              ),
-              const SizedBox(height: 8),
-              TextFormField(
-                controller: downloadUrlCtrl,
-                keyboardType: TextInputType.url,
-                decoration: const InputDecoration(
-                  labelText: 'Android Download URL (Optional)',
-                  hintText: 'https://github.com/.../snapmart.apk',
-                  helperText: 'Updates the website Download button live',
-                ),
-                validator: (v) {
-                  final trimmed = (v ?? '').trim();
-                  if (trimmed.isEmpty) return null;
-                  final uri = Uri.tryParse(trimmed);
-                  if (uri == null ||
-                      (uri.scheme != 'https' && uri.scheme != 'http') ||
-                      uri.host.isEmpty) {
-                    return 'Enter a valid http/https URL or leave blank';
-                  }
-                  return null;
-                },
-              ),
-            ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                if (!(key.currentState?.validate() ?? false)) return;
+                final messenger = ScaffoldMessenger.of(context);
+                await state.updateStoreSettings(
+                  storeName: storeCtrl.text,
+                  freeShippingThreshold: double.parse(shipCtrl.text),
+                  sellerShippingCharge: double.parse(sellerShipCtrl.text),
+                  returnWindowDays: int.parse(returnWinCtrl.text),
+                  payoutWeekday: payoutDay,
+                  lowStockThreshold: int.parse(lowStockCtrl.text),
+                  androidDownloadUrl: downloadUrlCtrl.text.trim(),
+                );
+                if (!ctx.mounted) return;
+                Navigator.pop(ctx);
+                messenger.showSnackBar(
+                  const SnackBar(content: Text('Store settings applied live!')),
+                );
+              },
+              child: const Text('Save'),
+            ),
+          ],
         ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              if (!(key.currentState?.validate() ?? false)) return;
-              final messenger = ScaffoldMessenger.of(context);
-              await state.updateStoreSettings(
-                storeName: storeCtrl.text,
-                taxRate: double.parse(taxCtrl.text) / 100.0,
-                freeShippingThreshold: double.parse(shipCtrl.text),
-                lowStockThreshold: int.parse(lowStockCtrl.text),
-                androidDownloadUrl: downloadUrlCtrl.text.trim(),
-              );
-              if (!ctx.mounted) return;
-              Navigator.pop(ctx);
-              messenger.showSnackBar(
-                const SnackBar(content: Text('Store settings applied live!')),
-              );
-            },
-            child: const Text('Save'),
-          ),
-        ],
       ),
     );
   }
@@ -1308,7 +1350,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                     leading: const Icon(Icons.storefront_outlined),
                     title: Text('Store Name: ${state.storeName}'),
                     subtitle: Text(
-                      'Tax: ${(state.taxRate * 100).toStringAsFixed(1)}% • Free shipping over ${state.formatPrice(state.freeShippingThreshold)}',
+                      '${state.returnWindowDays}d returns • Payouts: ${state.payoutDayName} • Free ship over ${state.formatPrice(state.freeShippingThreshold)}',
                     ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => _editStoreConfigModal(state),
