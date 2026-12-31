@@ -120,7 +120,7 @@ class _EcommerceAppState extends State<EcommerceApp> {
               glassLevel: view.glassLevel,
             ),
             themeMode: view.isDarkMode ? ThemeMode.dark : ThemeMode.light,
-            themeAnimationDuration: const Duration(milliseconds: 0),
+            themeAnimationDuration: Duration.zero,
             themeAnimationCurve: Curves.linear,
             builder: (_, child) => ThemeRevealScope(
               child: child ?? const SizedBox.shrink(),

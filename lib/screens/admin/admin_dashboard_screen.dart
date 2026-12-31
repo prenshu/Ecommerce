@@ -7,6 +7,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/common_widgets.dart';
 import '../../widgets/motion_kit.dart';
 import 'admin_directory_screens.dart';
+import 'admin_seller_analytics_screen.dart';
 
 enum _OverviewRange { today, sevenDays, thirtyDays, allTime }
 
@@ -327,9 +328,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     final allShoppers =
         state.allUsers.where((u) => u.role == AppRole.user).toList();
     final activeShoppers = allShoppers.where((u) => !u.isDisabled).length;
-    final lowStock = state.products
-        .where((p) => p.stock <= state.lowStockThreshold)
-        .toList();
 
     final categoryRevenue = <String, double>{};
     for (final order in filteredOrders) {
@@ -547,6 +545,37 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               ),
             ],
           ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 11,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(tokens.buttonRadius),
+                ),
+              ),
+              onPressed: () => Navigator.of(context).push(
+                MotionRoute.slideFade(
+                  const AdminSellerAnalyticsScreen(),
+                ),
+              ),
+              icon: Icon(
+                Icons.analytics_outlined,
+                size: 18,
+                color: tokens.buyActionColor,
+              ),
+              label: const Text(
+                'Seller Portfolio Analytics & Compare',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+          ),
           const SizedBox(height: 18),
 
           // Animated Revenue Curve
@@ -664,59 +693,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       ),
                     );
                   }),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          // Dynamic Low Stock Alerts with 1-Tap Restock
-          ThemeSurfaceCard(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Low Stock Watch (≤${state.lowStockThreshold}) • ${lowStock.length}',
-                        style: const TextStyle(
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                if (state.products.isEmpty)
-                  Text(
-                    'No products in inventory yet (0 items • 0 stock).',
-                    style: TextStyle(fontSize: 12.5, color: tokens.textMuted),
-                  )
-                else if (lowStock.isEmpty)
-                  const Text('All products are above your low-stock threshold.')
-                else
-                  ...lowStock.map(
-                    (p) => ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: SizedBox(
-                        width: 44,
-                        height: 44,
-                        child: ProductVisual(product: p, borderRadius: 8),
-                      ),
-                      title: Text(
-                        p.name,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      subtitle: Text('${p.brand} • ${p.stock} left'),
-                      trailing: ActionChip(
-                        avatar: const Icon(Icons.add_rounded, size: 16),
-                        label: const Text('+10 Stock'),
-                        onPressed: () => state.quickAdjustStock(p.id, 10),
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),

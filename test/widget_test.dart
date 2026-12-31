@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ecommerce/models/models.dart';
 import 'package:ecommerce/screens/admin/admin_dashboard_screen.dart';
 import 'package:ecommerce/screens/admin/admin_growth_screen.dart';
+import 'package:ecommerce/screens/admin/admin_seller_analytics_screen.dart';
 import 'package:ecommerce/screens/auth/auth_screen.dart';
 import 'package:ecommerce/screens/shared/profile_settings_screen.dart';
 import 'package:ecommerce/screens/user/home_screen.dart';
@@ -1408,6 +1409,91 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Aarav Mehta'), findsOneWidget);
       expect(find.text('aarav@shop.in'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'AdminSellerAnalyticsScreen displays Leaderboard, Portfolio trend chart, and side-by-side Compare',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final state = AppState(enableFirebase: false);
+      await state.updateCommissionSettings(
+        defaultRate: 0.10,
+        categoryRates: const {'Fashion': 0.15},
+      );
+      await state.replaceWithSampleSellersAndProducts();
+
+      const addr = ShippingAddress(
+        id: 'a-sa',
+        label: 'Home',
+        fullName: 'Riya',
+        phone: '+91 98204 51729',
+        street: '10 Park St',
+        city: 'Kolkata',
+        zipCode: '700016',
+        isDefault: true,
+      );
+      await state.updateUserProfile(
+        const AppUser(
+          uid: 'buyer-sa',
+          name: 'Riya',
+          email: 'riya@example.com',
+          role: AppRole.user,
+          addresses: [addr],
+        ),
+      );
+      final tech =
+          state.products.firstWhere((p) => p.category == 'Tech & Gaming');
+      final fashion = state.products.firstWhere((p) => p.category == 'Fashion');
+      state.addToCart(tech, showPopup: false);
+      state.addToCart(fashion, showPopup: false);
+      await state.placeOrder(
+        address: addr,
+        paymentMethod: 'Card',
+        expressDelivery: false,
+      );
+      addTearDown(state.dispose);
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: state,
+          child: MaterialApp(
+            theme: AppTheme.buildTheme(StoreThemeStyle.softMinimalistClay, false),
+            home: const AdminSellerAnalyticsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Leaderboard tab
+      expect(find.text('Seller Portfolio Analytics'), findsOneWidget);
+      expect(find.text('Total GMV'), findsOneWidget);
+      expect(find.text('Avg AOV'), findsOneWidget);
+      expect(find.text('#1'), findsOneWidget);
+      expect(find.text('Kinetix Electronics'), findsOneWidget);
+
+      // Portfolio tab
+      await tester.tap(find.text('Portfolio'));
+      await tester.pumpAndSettle();
+      expect(find.text('Gross Sales (GMV)'), findsOneWidget);
+      expect(find.text('Admin Commission'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('7-Day Revenue Trend'),
+        220,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('7-Day Revenue Trend'), findsOneWidget);
+      expect(find.byType(AnimatedRevenueChart), findsOneWidget);
+
+      // Compare tab
+      await tester.tap(find.text('Compare'));
+      await tester.pumpAndSettle();
+      expect(find.text('Seller A'), findsOneWidget);
+      expect(find.text('Seller B'), findsOneWidget);
+      expect(find.text('Average Order Value (AOV)'), findsOneWidget);
+      // Let transient order push-notification timer flush cleanly.
+      await tester.pump(const Duration(seconds: 5));
     },
   );
 }

@@ -1,9 +1,7 @@
-import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
@@ -1406,8 +1404,7 @@ class _FloatingAmbientBackdropState extends State<FloatingAmbientBackdrop>
 
     final scale = (widget.subtle ? 0.72 : 1.0) *
         (0.45 + tokens.glassStrength * 0.65);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final darkBoost = isDark ? 1.15 : 1.0;
+    final darkBoost = 1.0 + tokens.darkFactor * 0.15;
 
     final topOrb = RepaintBoundary(
       child: _RadialOrb(
@@ -1448,12 +1445,12 @@ class _FloatingAmbientBackdropState extends State<FloatingAmbientBackdrop>
                   Color.lerp(
                     tokens.background,
                     tokens.buyActionColor,
-                    (isDark ? 0.06 : 0.035) * scale,
+                    ui.lerpDouble(0.035, 0.06, tokens.darkFactor)! * scale,
                   )!,
                   Color.lerp(
                     tokens.background,
                     tokens.secondaryAccent,
-                    (isDark ? 0.05 : 0.03) * scale,
+                    ui.lerpDouble(0.03, 0.05, tokens.darkFactor)! * scale,
                   )!,
                 ],
               ),
@@ -2530,16 +2527,16 @@ class _FlyingArcItemState extends State<_FlyingArcItem>
 }
 
 // ============================================================================
-// #4: SILKY CIRCULAR IRIS THEME TRANSITION (ZERO MUDDY WASH / LOW OVERHEAD)
+// #4: ZERO-JANK 120FPS SATIN VEIL THEME TRANSITION
 // ============================================================================
 
-/// Wraps the root MaterialApp child to perform a crisp, velvety circular
-/// expanding reveal from the exact toggle button or switch thumb when switching
-/// between light and dark mode.
-///
-/// The previous frame is captured once at compact resolution (`<= 1.0×` DPR)
-/// and painted statically behind the live new theme, while the live new theme
-/// blooms outward through a single GPU circle clip with a subtle luminous edge.
+/// Wraps the root MaterialApp child to perform an effortlessly smooth 2-phase
+/// theme switch:
+///  1. Fades a single destination-colored GPU veil over the untouched screen
+///     (110ms, zero tree rebuilds, zero BackdropFilter re-blurs).
+///  2. Swaps the theme cleanly in ONE single frame behind the veil (eliminating
+///     grey-on-grey text mud and 40-frame AnimatedTheme thrashing).
+///  3. Gently lifts the veil (280ms) to reveal the crisp new theme.
 class ThemeRevealScope extends StatefulWidget {
   const ThemeRevealScope({super.key, required this.child});
 
@@ -2547,21 +2544,18 @@ class ThemeRevealScope extends StatefulWidget {
 
   static _ThemeRevealScopeState? _active;
 
-  /// Captures the current frame, triggers [toggleTheme] immediately, and reveals
-  /// the new theme radially outward from [originContext].
+  /// Triggers a crisp haptic tick and transitions cleanly to the next theme.
   static Future<void> toggleWithReveal({
     BuildContext? originContext,
     required Future<void> Function() toggleTheme,
+    Color? targetColor,
   }) async {
     final state = _active;
     if (state == null || !state.mounted) {
       await toggleTheme();
       return;
     }
-    await state._startReveal(
-      originContext: originContext,
-      toggleTheme: toggleTheme,
-    );
+    await state._startVeil(toggleTheme: toggleTheme, targetColor: targetColor);
   }
 
   @override
@@ -2570,102 +2564,16 @@ class ThemeRevealScope extends StatefulWidget {
 
 class _ThemeRevealScopeState extends State<ThemeRevealScope>
     with SingleTickerProviderStateMixin {
-  final _boundaryKey = GlobalKey();
   late final AnimationController _ctrl;
-  ui.Image? _snapshot;
-  Offset? _origin;
-  bool _animating = false;
+  Color _veilColor = const Color(0xFF141210);
+  bool _busy = false;
+  bool _visible = false;
 
   @override
   void initState() {
     super.initState();
     ThemeRevealScope._active = this;
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 520),
-    );
-    _ctrl.addStatusListener((status) {
-      if (status == AnimationStatus.completed) {
-        final old = _snapshot;
-        if (mounted) {
-          setState(() {
-            _snapshot = null;
-            _origin = null;
-            _animating = false;
-          });
-        }
-        old?.dispose();
-      }
-    });
-  }
-
-  Offset _resolveOrigin(BuildContext? originContext, Size rootSize) {
-    final fallback = Offset(rootSize.width - 44, rootSize.height * 0.35);
-    if (originContext == null) return fallback;
-    try {
-      final ro = originContext.findRenderObject();
-      final rootRo = _boundaryKey.currentContext?.findRenderObject();
-      if (ro is RenderBox && ro.hasSize && rootRo is RenderBox) {
-        // For wide switch tiles, anchor the iris right at the toggle thumb.
-        final localAnchor = ro.size.width > 120
-            ? Offset(ro.size.width - 36, ro.size.height / 2)
-            : Offset(ro.size.width / 2, ro.size.height / 2);
-        final global = ro.localToGlobal(localAnchor, ancestor: rootRo);
-        if (global.dx.isFinite && global.dy.isFinite) {
-          return Offset(
-            global.dx.clamp(0.0, rootSize.width),
-            global.dy.clamp(0.0, rootSize.height),
-          );
-        }
-      }
-    } catch (_) {}
-    return fallback;
-  }
-
-  Future<void> _startReveal({
-    BuildContext? originContext,
-    required Future<void> Function() toggleTheme,
-  }) async {
-    if (_animating) {
-      await toggleTheme();
-      return;
-    }
-
-    final rootSize = MediaQuery.maybeSizeOf(context) ?? const Size(400, 800);
-    final origin = _resolveOrigin(originContext, rootSize);
-
-    ui.Image? captured;
-    try {
-      final ro = _boundaryKey.currentContext?.findRenderObject();
-      if (ro is RenderRepaintBoundary) {
-        final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0;
-        // 1.0× max captures crisp static backdrop with ~2.25× fewer GPU pixels
-        captured = await ro.toImage(pixelRatio: math.min(dpr, 1.0));
-      }
-    } catch (_) {
-      captured = null;
-    }
-
-    if (captured == null || !mounted) {
-      await toggleTheme();
-      return;
-    }
-
-    _ctrl.value = 0.0;
-    setState(() {
-      _snapshot = captured;
-      _origin = origin;
-      _animating = true;
-    });
-
-    HapticFeedback.selectionClick();
-    // Apply theme immediately (non-blocking) and wait one clean frame so the
-    // new theme is ready before sweeping the circular curtain open.
-    unawaited(toggleTheme());
-    await WidgetsBinding.instance.endOfFrame;
-    if (mounted) {
-      _ctrl.forward(from: 0.0);
-    }
+    _ctrl = AnimationController(vsync: this, value: 0.0);
   }
 
   @override
@@ -2673,144 +2581,82 @@ class _ThemeRevealScopeState extends State<ThemeRevealScope>
     if (identical(ThemeRevealScope._active, this)) {
       ThemeRevealScope._active = null;
     }
-    _snapshot?.dispose();
     _ctrl.dispose();
     super.dispose();
   }
 
+  Future<void> _startVeil({
+    required Future<void> Function() toggleTheme,
+    Color? targetColor,
+  }) async {
+    if (_busy) return;
+    _busy = true;
+
+    final tokens = context.storeTokens;
+    final currentlyDark = Theme.of(context).brightness == Brightness.dark;
+    final nextColor = targetColor ??
+        AppTheme.tokensFor(
+          tokens.style,
+          !currentlyDark,
+          glassLevel: tokens.glassLevel,
+        ).background;
+
+    HapticFeedback.selectionClick();
+    setState(() {
+      _veilColor = nextColor;
+      _visible = true;
+    });
+
+    try {
+      // Phase 1: Softly veil current theme (110ms — single GPU alpha quad!)
+      _ctrl.duration = const Duration(milliseconds: 110);
+      await _ctrl.animateTo(1.0, curve: Curves.easeInCubic);
+      if (!mounted) return;
+
+      // Single crisp frame theme swap behind the veil (zero mid-lerp mud!)
+      await toggleTheme();
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+
+      // Phase 2: Effortlessly lift veil to reveal the sharp new theme (280ms)
+      _ctrl.duration = const Duration(milliseconds: 280);
+      await _ctrl.animateTo(0.0, curve: Curves.easeOutCubic);
+    } catch (_) {
+      // Never get stuck veiled if interrupted
+    } finally {
+      _busy = false;
+      if (mounted) {
+        setState(() => _visible = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final liveChild = RepaintBoundary(
-      key: _boundaryKey,
-      child: widget.child,
-    );
-    final snapshot = _snapshot;
-    final origin = _origin;
-    final tokens = context.storeTokens;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    // Keep liveChild at a fixed Stack slot (index 1) so toggling dark/light
-    // never reparents the app tree or drops a frame.
     return Stack(
       fit: StackFit.expand,
       children: [
-        snapshot == null
-            ? const SizedBox.shrink()
-            : IgnorePointer(
-                child: RepaintBoundary(
-                  child: RawImage(
-                    image: snapshot,
-                    fit: BoxFit.cover,
-                    filterQuality: FilterQuality.low,
-                  ),
-                ),
-              ),
-        AnimatedBuilder(
-          animation: _ctrl,
-          child: liveChild,
-          builder: (_, child) {
-            if (snapshot == null || origin == null) return child!;
-            final t = Curves.easeInOutCubicEmphasized.transform(_ctrl.value);
-            return ClipPath(
-              clipper: _RadialRevealClipper(origin: origin, progress: t),
-              child: child,
-            );
-          },
-        ),
-        (snapshot == null || origin == null)
-            ? const SizedBox.shrink()
-            : IgnorePointer(
+        widget.child,
+        if (_visible)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: RepaintBoundary(
                 child: AnimatedBuilder(
                   animation: _ctrl,
                   builder: (_, _) {
-                    final raw = _ctrl.value;
-                    final t = Curves.easeInOutCubicEmphasized.transform(raw);
-                    final fade = math.sin(raw * math.pi).clamp(0.0, 1.0);
-                    if (fade <= 0.01) return const SizedBox.shrink();
-                    return CustomPaint(
-                      painter: _RadialRevealEdgePainter(
-                        origin: origin,
-                        progress: t,
-                        color: isDark
-                            ? Colors.white.withValues(alpha: 0.42 * fade)
-                            : tokens.buyActionColor.withValues(
-                                alpha: 0.35 * fade,
-                              ),
-                      ),
+                    final a = _ctrl.value.clamp(0.0, 1.0);
+                    if (a <= 0.005) return const SizedBox.shrink();
+                    return ColoredBox(
+                      color: _veilColor.withValues(alpha: a),
                     );
                   },
                 ),
               ),
+            ),
+          ),
       ],
     );
   }
-}
-
-class _RadialRevealClipper extends CustomClipper<Path> {
-  const _RadialRevealClipper({
-    required this.origin,
-    required this.progress,
-  });
-
-  final Offset origin;
-  final double progress;
-
-  @override
-  Path getClip(Size size) {
-    final dx = math.max(origin.dx, size.width - origin.dx);
-    final dy = math.max(origin.dy, size.height - origin.dy);
-    final maxR = math.sqrt(dx * dx + dy * dy) + 4.0;
-    final r = (maxR * progress).clamp(0.0, maxR);
-    return Path()..addOval(Rect.fromCircle(center: origin, radius: r));
-  }
-
-  @override
-  bool shouldReclip(covariant _RadialRevealClipper oldClipper) =>
-      oldClipper.origin != origin || oldClipper.progress != progress;
-}
-
-class _RadialRevealEdgePainter extends CustomPainter {
-  const _RadialRevealEdgePainter({
-    required this.origin,
-    required this.progress,
-    required this.color,
-  });
-
-  final Offset origin;
-  final double progress;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final dx = math.max(origin.dx, size.width - origin.dx);
-    final dy = math.max(origin.dy, size.height - origin.dy);
-    final maxR = math.sqrt(dx * dx + dy * dy) + 4.0;
-    final r = (maxR * progress).clamp(0.0, maxR);
-    if (r < 2.0) return;
-
-    canvas.drawCircle(
-      origin,
-      r,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 6.0
-        ..color = color.withValues(alpha: color.a * 0.28),
-    );
-    canvas.drawCircle(
-      origin,
-      r,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.4
-        ..color = color,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _RadialRevealEdgePainter oldDelegate) =>
-      oldDelegate.origin != origin ||
-      oldDelegate.progress != progress ||
-      oldDelegate.color != color;
 }
 
 // ============================================================================

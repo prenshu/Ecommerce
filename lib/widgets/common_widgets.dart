@@ -164,18 +164,18 @@ class GlassContainer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.storeTokens;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final darkT = tokens.darkFactor;
     final radius = borderRadius ?? tokens.cardRadius;
     final useGlass = tokens.glassEnabled;
     final strength = tokens.glassStrength;
     final effectiveBlur =
         (enableBlur && useGlass) ? (blur ?? tokens.glassBlurSigma) : 0.0;
 
+    final darkBase = (0.78 - strength * 0.34).clamp(0.36, 0.90);
+    final lightBase = (0.86 - strength * 0.30).clamp(0.48, 0.94);
     final baseAlpha = color != null
         ? null
-        : isDark
-            ? (0.78 - strength * 0.34).clamp(0.36, 0.90)
-            : (0.86 - strength * 0.30).clamp(0.48, 0.94);
+        : lerpDouble(lightBase, darkBase, darkT)!;
 
     final bodyGradient = color != null
         ? null
@@ -183,33 +183,36 @@ class GlassContainer extends StatelessWidget {
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: useGlass
-                ? (isDark
-                    ? [
-                        Colors.white.withValues(alpha: 0.14 * strength),
-                        tokens.glassColor.withValues(alpha: baseAlpha!),
-                        tokens.glassHighlight.withValues(
-                          alpha: 0.12 * strength,
-                        ),
-                      ]
-                    : [
-                        Colors.white.withValues(
-                          alpha: (baseAlpha! + 0.16).clamp(0.0, 0.92),
-                        ),
-                        tokens.glassColor.withValues(alpha: baseAlpha),
-                        Color.lerp(
-                          Colors.white,
-                          tokens.glassHighlight,
-                          0.28,
-                        )!.withValues(alpha: (baseAlpha - 0.06).clamp(0.0, 0.9)),
-                      ])
+                ? [
+                    Colors.white.withValues(
+                      alpha: lerpDouble(
+                        (lightBase + 0.16).clamp(0.0, 0.92),
+                        0.14 * strength,
+                        darkT,
+                      )!,
+                    ),
+                    tokens.glassColor.withValues(alpha: baseAlpha!),
+                    Color.lerp(
+                      Color.lerp(Colors.white, tokens.glassHighlight, 0.28)!
+                          .withValues(
+                            alpha: (lightBase - 0.06).clamp(0.0, 0.9),
+                          ),
+                      tokens.glassHighlight.withValues(alpha: 0.12 * strength),
+                      darkT,
+                    )!,
+                  ]
                 : [tokens.surfaceCard, tokens.surfaceCard],
           );
 
-    final specularTopColor = isDark
-        ? Colors.white.withValues(alpha: 0.42 * strength)
-        : Colors.white.withValues(alpha: (0.92 * strength).clamp(0.0, 0.95));
+    final specularTopColor = Colors.white.withValues(
+      alpha: lerpDouble(
+        (0.92 * strength).clamp(0.0, 0.95),
+        0.42 * strength,
+        darkT,
+      )!,
+    );
     final specularMidColor = tokens.glassBorderColor.withValues(
-      alpha: isDark ? 0.22 * strength : 0.45 * strength,
+      alpha: lerpDouble(0.45 * strength, 0.22 * strength, darkT)!,
     );
     final specularBottomColor = tokens.glassHighlight.withValues(
       alpha: 0.30 * strength,
@@ -231,7 +234,7 @@ class GlassContainer extends StatelessWidget {
                     end: Alignment.bottomCenter,
                     colors: [
                       Colors.white.withValues(
-                        alpha: (isDark ? 0.14 : 0.42) * strength,
+                        alpha: lerpDouble(0.42, 0.14, darkT)! * strength,
                       ),
                       Colors.white.withValues(alpha: 0.0),
                     ],
@@ -293,7 +296,7 @@ class GlassContainer extends StatelessWidget {
               : [
                   BoxShadow(
                     color: Colors.black.withValues(
-                      alpha: isDark ? 0.34 : 0.08,
+                      alpha: lerpDouble(0.08, 0.34, darkT)!,
                     ),
                     blurRadius: useGlass ? 22 : 12,
                     spreadRadius: useGlass ? -2 : 0,
@@ -302,7 +305,7 @@ class GlassContainer extends StatelessWidget {
                   if (useGlass)
                     BoxShadow(
                       color: tokens.glassHighlight.withValues(
-                        alpha: (isDark ? 0.14 : 0.12) * strength,
+                        alpha: lerpDouble(0.12, 0.14, darkT)! * strength,
                       ),
                       blurRadius: 16,
                       spreadRadius: -4,
@@ -397,14 +400,16 @@ class ThemeSurfaceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.storeTokens;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final darkT = tokens.darkFactor;
     final radius = borderRadius ?? tokens.cardRadius;
     final useGlass = tokens.glassEnabled && !tokens.preferSolidCards;
     final strength = tokens.glassStrength;
 
-    final fillAlpha = isDark
-        ? (0.90 - strength * 0.28).clamp(0.56, 0.96)
-        : (0.94 - strength * 0.20).clamp(0.68, 0.98);
+    final fillAlpha = lerpDouble(
+      (0.94 - strength * 0.20).clamp(0.68, 0.98),
+      (0.90 - strength * 0.28).clamp(0.56, 0.96),
+      darkT,
+    )!;
 
     final useSpecular = useGlass && !tokens.isBrutalist && color == null;
 
@@ -416,31 +421,25 @@ class ThemeSurfaceCard extends StatelessWidget {
             ? LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: isDark
-                    ? [
-                        Color.lerp(
-                          tokens.surfaceCard,
-                          Colors.white,
-                          0.09 * strength,
-                        )!.withValues(alpha: fillAlpha),
-                        tokens.surfaceCard.withValues(alpha: fillAlpha),
-                        Color.lerp(
-                          tokens.surfaceCard,
-                          tokens.glassHighlight,
-                          0.08 * strength,
-                        )!.withValues(alpha: fillAlpha),
-                      ]
-                    : [
-                        Colors.white.withValues(
-                          alpha: (fillAlpha + 0.08).clamp(0.0, 0.96),
-                        ),
-                        tokens.surfaceCard.withValues(alpha: fillAlpha),
-                        Color.lerp(
-                          tokens.surfaceCard,
-                          tokens.glassHighlight,
-                          0.10 * strength,
-                        )!.withValues(alpha: fillAlpha),
-                      ],
+                colors: [
+                  Color.lerp(
+                    Colors.white.withValues(
+                      alpha: (fillAlpha + 0.08).clamp(0.0, 0.96),
+                    ),
+                    Color.lerp(
+                      tokens.surfaceCard,
+                      Colors.white,
+                      0.09 * strength,
+                    )!.withValues(alpha: fillAlpha),
+                    darkT,
+                  )!,
+                  tokens.surfaceCard.withValues(alpha: fillAlpha),
+                  Color.lerp(
+                    tokens.surfaceCard,
+                    tokens.glassHighlight,
+                    lerpDouble(0.10, 0.08, darkT)! * strength,
+                  )!.withValues(alpha: fillAlpha),
+                ],
               )
             : null,
         borderRadius: BorderRadius.circular(radius),
@@ -461,7 +460,7 @@ class ThemeSurfaceCard extends StatelessWidget {
             : [
                 BoxShadow(
                   color: Colors.black.withValues(
-                    alpha: isDark ? 0.24 : 0.055,
+                    alpha: lerpDouble(0.055, 0.24, darkT)!,
                   ),
                   blurRadius: useGlass ? 18 : 10,
                   spreadRadius: useGlass ? -2 : 0,
@@ -480,13 +479,15 @@ class ThemeSurfaceCard extends StatelessWidget {
             foregroundPainter: _LiquidGlassRimPainter(
               radius: radius,
               strokeWidth: 1.1,
-              topColor: isDark
-                  ? Colors.white.withValues(alpha: 0.30 * strength)
-                  : Colors.white.withValues(
-                      alpha: (0.95 * strength).clamp(0.0, 0.95),
-                    ),
+              topColor: Colors.white.withValues(
+                alpha: lerpDouble(
+                  (0.95 * strength).clamp(0.0, 0.95),
+                  0.30 * strength,
+                  darkT,
+                )!,
+              ),
               midColor: tokens.borderColor.withValues(
-                alpha: isDark ? 0.45 : 0.55,
+                alpha: lerpDouble(0.55, 0.45, darkT)!,
               ),
               bottomColor: tokens.glassHighlight.withValues(
                 alpha: 0.22 * strength,

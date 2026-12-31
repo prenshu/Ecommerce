@@ -2824,7 +2824,9 @@ function doPost(e) {
     if (idx < 0) return;
     final p = _products[idx];
     final user = _currentUser;
-    if (user != null && user.isSeller && !user.isAdmin && p.sellerId != user.uid) {
+    // Only the owning seller may restock or adjust item quantities (not admin).
+    if (user != null &&
+        (user.isAdmin || (user.isSeller && p.sellerId != user.uid))) {
       return;
     }
     final prevStock = p.stock;

@@ -8,6 +8,7 @@ import '../../services/validators.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common_widgets.dart';
 import '../../widgets/motion_kit.dart';
+import 'admin_seller_analytics_screen.dart';
 
 Future<String?> _promptAdminRejectReason(
   BuildContext context,
@@ -134,6 +135,15 @@ class _AdminSellersManagementScreenState
     return Scaffold(
       appBar: AppBar(
         title: const Text('Sellers Management'),
+        actions: [
+          IconButton(
+            tooltip: 'Seller Portfolio Analytics',
+            onPressed: () => Navigator.of(context).push(
+              MotionRoute.slideFade(const AdminSellerAnalyticsScreen()),
+            ),
+            icon: const Icon(Icons.analytics_outlined),
+          ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Divider(height: 1, color: tokens.borderColor),
@@ -454,6 +464,20 @@ class _AdminSellerDetailScreenState extends State<AdminSellerDetailScreen>
     return Scaffold(
       appBar: AppBar(
         title: Text(shopName),
+        actions: [
+          IconButton(
+            tooltip: 'Portfolio Analytics',
+            onPressed: () => Navigator.of(context).push(
+              MotionRoute.slideFade(
+                AdminSellerAnalyticsScreen(
+                  initialSellerId: seller.uid,
+                  initialTab: 1,
+                ),
+              ),
+            ),
+            icon: const Icon(Icons.analytics_outlined),
+          ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(48),
           child: TabBar(
@@ -736,11 +760,6 @@ class _AdminSellerDetailScreenState extends State<AdminSellerDetailScreen>
                                             },
                                             child: const Text('Reject'),
                                           ),
-                                        ActionChip(
-                                          label: const Text('+5 Stock'),
-                                          onPressed: () =>
-                                              state.quickAdjustStock(p.id, 5),
-                                        ),
                                         IconButton(
                                           tooltip: 'Delete product',
                                           icon: const Icon(

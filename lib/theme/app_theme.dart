@@ -245,6 +245,11 @@ class StoreThemeTokens extends ThemeExtension<StoreThemeTokens> {
   double get glassStrength => glassLevel.strength;
   double get glassBlurSigma => glassLevel.blurSigma;
 
+  /// Continuous 0.0 (light) -> 1.0 (dark) factor derived from background
+  /// luminance so glass alphas & specular rims morph smoothly with zero pop.
+  double get darkFactor =>
+      (1.0 - (background.computeLuminance() / 0.85)).clamp(0.0, 1.0);
+
   @override
   StoreThemeTokens copyWith({
     StoreThemeStyle? style,
