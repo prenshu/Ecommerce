@@ -896,7 +896,18 @@ class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: t.surfaceSubtle,
-        hintStyle: TextStyle(color: t.textMuted),
+        hintStyle: TextStyle(
+          color: t.textMuted.withValues(alpha: isDark ? 0.62 : 0.68),
+          fontWeight: FontWeight.w400,
+        ),
+        labelStyle: TextStyle(
+          color: t.textMuted.withValues(alpha: isDark ? 0.72 : 0.78),
+          fontWeight: FontWeight.w400,
+        ),
+        floatingLabelStyle: TextStyle(
+          color: t.buyActionColor,
+          fontWeight: FontWeight.w600,
+        ),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 14,

@@ -507,31 +507,33 @@ class _AuthScreenState extends State<AuthScreen>
             OutlinedButton.icon(
               onPressed: _isLoading ? null : _handleGoogleSignIn,
               style: OutlinedButton.styleFrom(
+                backgroundColor: tokens.surfaceCard,
                 padding: const EdgeInsets.symmetric(vertical: 13),
                 side: BorderSide(
-                  color: tokens.borderColor,
-                  width: tokens.borderWidth,
+                  color: tokens.textPrimary.withValues(
+                    alpha: Theme.of(context).brightness == Brightness.dark
+                        ? 0.30
+                        : 0.24,
+                  ),
+                  width: tokens.isBrutalist ? 2.0 : 1.4,
                 ),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(tokens.buttonRadius),
                 ),
               ),
               icon: Container(
-                width: 22,
-                height: 22,
-                alignment: Alignment.center,
+                width: 24,
+                height: 24,
+                padding: const EdgeInsets.all(3),
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                child: const Text(
-                  'G',
-                  style: TextStyle(
-                    color: Color(0xFF4285F4),
-                    fontWeight: FontWeight.w900,
-                    fontSize: 15,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: Colors.black.withValues(alpha: 0.08),
+                    width: 0.7,
                   ),
                 ),
+                child: const CustomPaint(painter: _GoogleLogoPainter()),
               ),
               label: Text(
                 'Continue with Google',
@@ -1174,4 +1176,79 @@ class _StepBadge extends StatelessWidget {
       ),
     );
   }
+}
+
+class _GoogleLogoPainter extends CustomPainter {
+  const _GoogleLogoPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final side = math.min(size.width, size.height);
+    final center = Offset(size.width / 2, size.height / 2);
+    final stroke = side * 0.22;
+    final outerRadius = side / 2;
+    final arcRect = Rect.fromCircle(
+      center: center,
+      radius: (side - stroke) / 2,
+    );
+
+    canvas.save();
+    canvas.clipPath(
+      Path()..addOval(Rect.fromCircle(center: center, radius: outerRadius)),
+    );
+
+    Paint arcPaint(Color color) => Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.butt;
+
+    const deg = math.pi / 180.0;
+    // Official Google 4-color "G"
+    canvas.drawArc(
+      arcRect,
+      -152 * deg,
+      110 * deg,
+      false,
+      arcPaint(const Color(0xFFEA4335)), // Red (top)
+    );
+    canvas.drawArc(
+      arcRect,
+      142 * deg,
+      66 * deg,
+      false,
+      arcPaint(const Color(0xFFFBBC05)), // Yellow (left)
+    );
+    canvas.drawArc(
+      arcRect,
+      40 * deg,
+      102 * deg,
+      false,
+      arcPaint(const Color(0xFF34A853)), // Green (bottom)
+    );
+    canvas.drawArc(
+      arcRect,
+      -12 * deg,
+      52 * deg,
+      false,
+      arcPaint(const Color(0xFF4285F4)), // Blue (right)
+    );
+
+    // Blue horizontal crossbar
+    canvas.drawRect(
+      Rect.fromLTWH(
+        center.dx,
+        center.dy - stroke / 2,
+        outerRadius,
+        stroke,
+      ),
+      Paint()
+        ..color = const Color(0xFF4285F4)
+        ..style = PaintingStyle.fill,
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
