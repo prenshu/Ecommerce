@@ -535,7 +535,8 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                     ],
                   ),
                   actions: [
-                    IconButton(
+                    GlassIconButton(
+                      size: 38,
                       tooltip: compared ? 'Compare selected' : 'Compare item',
                       onPressed: () {
                         final err = state.toggleCompare(product);
@@ -566,10 +567,13 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                       },
                       icon: Icon(
                         Icons.compare_arrows_rounded,
+                        size: 19,
                         color: compared ? tokens.buyActionColor : null,
                       ),
                     ),
-                    IconButton(
+                    const SizedBox(width: 6),
+                    GlassIconButton(
+                      size: 38,
                       tooltip: 'Share product',
                       onPressed: () async {
                         final shareUrl = state.productShareUrl(product.id);
@@ -596,19 +600,26 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                           );
                         }
                       },
-                      icon: const Icon(Icons.share_outlined),
+                      icon: const Icon(Icons.share_outlined, size: 19),
                     ),
-                    IconButton(
+                    const SizedBox(width: 6),
+                    GlassIconButton(
+                      size: 38,
+                      tooltip: 'Wishlist',
                       onPressed: () => state.toggleWishlist(product.id),
                       icon: Icon(
                         wishlisted
                             ? Icons.favorite_rounded
                             : Icons.favorite_border_rounded,
+                        size: 19,
                         color: wishlisted ? const Color(0xFFEF4444) : null,
                       ),
                     ),
+                    const SizedBox(width: 6),
                     FlyToBagTarget(
-                      child: IconButton(
+                      child: GlassIconButton(
+                        size: 38,
+                        tooltip: 'Shopping Bag',
                         onPressed: () {
                           Navigator.of(context).push(
                             MotionRoute.slideFade(const CartCheckoutScreen()),
@@ -616,7 +627,10 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                         },
                         icon: AnimatedNumericBadge(
                           count: state.cartCount,
-                          child: const Icon(Icons.shopping_bag_outlined),
+                          child: const Icon(
+                            Icons.shopping_bag_outlined,
+                            size: 19,
+                          ),
                         ),
                       ),
                     ),

@@ -953,11 +953,11 @@ class _SlidingPillNavBarState extends State<SlidingPillNavBar>
                       // Exact iOS 26 App Store translucent active capsule:
                       // Base row is cut out beneath the lens so icons NEVER double-ghost!
                       final restingFill = isDark
-                          ? Colors.black.withValues(alpha: 0.36)
-                          : tokens.textPrimary.withValues(alpha: 0.08);
+                          ? Colors.white.withValues(alpha: 0.11)
+                          : tokens.textPrimary.withValues(alpha: 0.065);
                       final glassFill = isDark
                           ? Colors.white.withValues(alpha: 0.16)
-                          : Colors.white.withValues(alpha: 0.60);
+                          : Colors.white.withValues(alpha: 0.28);
                       final fillColor = Color.lerp(restingFill, glassFill, lift)!;
 
                       final magnifiedRow = _buildTabRow(
@@ -982,6 +982,8 @@ class _SlidingPillNavBarState extends State<SlidingPillNavBar>
                             ),
                           ),
                           // 2. Floating iOS 26 Liquid Glass Magnifying Lens Pill
+                          // Shadow is painted strictly OUTSIDE the lens so no grey
+                          // ever bleeds through the translucent glass bubble.
                           Positioned(
                             left: lensLeft,
                             top: lensTop,
@@ -989,25 +991,17 @@ class _SlidingPillNavBarState extends State<SlidingPillNavBar>
                             height: lensH,
                             child: IgnorePointer(
                               child: ExcludeSemantics(
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    borderRadius:
-                                        BorderRadius.circular(lensRadius),
-                                    boxShadow: lift > 0.02
-                                        ? [
-                                            BoxShadow(
-                                              color: Colors.black.withValues(
-                                                alpha:
-                                                    (isDark ? 0.42 : 0.16) *
-                                                        lift,
-                                              ),
-                                              blurRadius: 18 * lift,
-                                              spreadRadius: -2,
-                                              offset: Offset(0, 6 * lift),
-                                            ),
-                                          ]
-                                        : null,
-                                  ),
+                                child: CustomPaint(
+                                  painter: lift > 0.02
+                                      ? _OuterLensShadowPainter(
+                                          radius: lensRadius,
+                                          shadowColor: Colors.black.withValues(
+                                            alpha: (isDark ? 0.38 : 0.14) * lift,
+                                          ),
+                                          blurSigma: 9 * lift,
+                                          offset: Offset(0, 4 * lift),
+                                        )
+                                      : null,
                                   child: ClipRRect(
                                     borderRadius:
                                         BorderRadius.circular(lensRadius),
@@ -1015,7 +1009,7 @@ class _SlidingPillNavBarState extends State<SlidingPillNavBar>
                                       foregroundPainter:
                                           _LiquidGlassLensPainter(
                                         radius: lensRadius,
-                                        intensity: 0.28 + 0.72 * lift,
+                                        intensity: 0.36 + 0.64 * lift,
                                         isDark: isDark,
                                       ),
                                       child: DecoratedBox(
@@ -1100,6 +1094,52 @@ class _OutsideLensClipper extends CustomClipper<Path> {
       oldClipper.lensRect != lensRect || oldClipper.radius != radius;
 }
 
+/// Draws the soft floating shadow strictly OUTSIDE the translucent glass lens
+/// so dark shadow pixels never bleed through the glass interior.
+class _OuterLensShadowPainter extends CustomPainter {
+  const _OuterLensShadowPainter({
+    required this.radius,
+    required this.shadowColor,
+    required this.blurSigma,
+    required this.offset,
+  });
+
+  final double radius;
+  final Color shadowColor;
+  final double blurSigma;
+  final Offset offset;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0 || shadowColor.a <= 0.004) return;
+    final rect = Offset.zero & size;
+    final clampedR = radius.clamp(0.0, math.min(size.width, size.height) / 2);
+    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(clampedR));
+    final pad = blurSigma * 3 + offset.distance + 8;
+    final outside = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(rect.inflate(pad))
+      ..addRRect(rrect);
+
+    canvas.save();
+    canvas.clipPath(outside);
+    canvas.drawRRect(
+      rrect.shift(offset),
+      Paint()
+        ..color = shadowColor
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, blurSigma),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _OuterLensShadowPainter oldDelegate) =>
+      oldDelegate.radius != radius ||
+      oldDelegate.shadowColor != shadowColor ||
+      oldDelegate.blurSigma != blurSigma ||
+      oldDelegate.offset != offset;
+}
+
 /// Paints the curved specular glass lip & soft edge sheen on the floating
 /// iOS 26-style Liquid Glass tab lens (no BackdropFilter, locked 120fps).
 class _LiquidGlassLensPainter extends CustomPainter {
@@ -1118,10 +1158,26 @@ class _LiquidGlassLensPainter extends CustomPainter {
     if (size.width <= 0 || size.height <= 0 || intensity <= 0.01) return;
     final rect = Offset.zero & size;
     final clampedR = radius.clamp(0.0, math.min(size.width, size.height) / 2);
-    final insetRect = rect.deflate(0.9);
+    final outerRRect = RRect.fromRectAndRadius(
+      rect.deflate(0.45),
+      Radius.circular(math.max(0.0, clampedR - 0.45)),
+    );
+    final insetRect = rect.deflate(1.0);
     final insetRRect = RRect.fromRectAndRadius(
       insetRect,
-      Radius.circular(math.max(0.0, clampedR - 0.9)),
+      Radius.circular(math.max(0.0, clampedR - 1.0)),
+    );
+
+    // Subtle dark outer glass refraction hairline so the capsule stays crisp
+    // even over pure white/cream cards (like Profile & Settings pages).
+    canvas.drawRRect(
+      outerRRect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.85
+        ..color = Colors.black.withValues(
+          alpha: (isDark ? 0.28 : 0.12) * intensity,
+        ),
     );
 
     // Subtle curved inner glass reflection gradient (top & bottom sheen)
@@ -1131,12 +1187,12 @@ class _LiquidGlassLensPainter extends CustomPainter {
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          stops: const [0.0, 0.24, 0.72, 1.0],
+          stops: const [0.0, 0.26, 0.74, 1.0],
           colors: [
-            Colors.white.withValues(alpha: (isDark ? 0.26 : 0.56) * intensity),
+            Colors.white.withValues(alpha: (isDark ? 0.24 : 0.62) * intensity),
             Colors.white.withValues(alpha: 0.0),
             Colors.white.withValues(alpha: 0.0),
-            Colors.white.withValues(alpha: (isDark ? 0.14 : 0.28) * intensity),
+            Colors.white.withValues(alpha: (isDark ? 0.12 : 0.30) * intensity),
           ],
         ).createShader(rect),
     );
@@ -1146,16 +1202,16 @@ class _LiquidGlassLensPainter extends CustomPainter {
       insetRRect,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.4
+        ..strokeWidth = 1.35
         ..shader = LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           stops: const [0.0, 0.35, 0.65, 1.0],
           colors: [
-            Colors.white.withValues(alpha: (isDark ? 0.85 : 0.96) * intensity),
-            Colors.white.withValues(alpha: (isDark ? 0.20 : 0.35) * intensity),
-            Colors.white.withValues(alpha: (isDark ? 0.16 : 0.30) * intensity),
-            Colors.white.withValues(alpha: (isDark ? 0.62 : 0.82) * intensity),
+            Colors.white.withValues(alpha: (isDark ? 0.82 : 0.96) * intensity),
+            Colors.white.withValues(alpha: (isDark ? 0.18 : 0.36) * intensity),
+            Colors.white.withValues(alpha: (isDark ? 0.14 : 0.30) * intensity),
+            Colors.white.withValues(alpha: (isDark ? 0.60 : 0.84) * intensity),
           ],
         ).createShader(insetRect),
     );
@@ -3008,6 +3064,7 @@ class _DirectionalTabStackState extends State<DirectionalTabStack>
       child: AnimatedBuilder(
         animation: _ctrl,
         builder: (_, child) {
+          if (_ctrl.value >= 0.999) return child!;
           final t = Curves.easeOutCubic.transform(_ctrl.value);
           return Opacity(
             opacity: 0.85 + 0.15 * t,

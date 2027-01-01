@@ -240,7 +240,8 @@ class _UserShellState extends State<UserShell> {
         _handleBackPress();
       },
       child: Scaffold(
-      body: Stack(
+      body: BackdropGroup(
+      child: Stack(
         children: [
           const Positioned.fill(
             child: FloatingAmbientBackdrop(subtle: true),
@@ -291,6 +292,7 @@ class _UserShellState extends State<UserShell> {
                     child: GlassContainer(
                       padding: const EdgeInsets.all(11),
                       borderRadius: 18,
+                      useBackdropGroup: true,
                       child: Icon(
                         Icons.support_agent_rounded,
                         size: 21,
@@ -321,6 +323,7 @@ class _UserShellState extends State<UserShell> {
                       child: GlassContainer(
                         padding: const EdgeInsets.all(12),
                         borderRadius: 18,
+                        useBackdropGroup: true,
                         child: AnimatedNumericBadge(
                           count: shellData.cartCount,
                           child: Icon(
@@ -359,9 +362,10 @@ class _UserShellState extends State<UserShell> {
                       padding: EdgeInsets.zero,
                       borderRadius: 999,
                       enableBlur: true,
+                      useBackdropGroup: true,
                       color: Theme.of(context).brightness == Brightness.dark
-                          ? Colors.black.withValues(alpha: 0.36)
-                          : Colors.white.withValues(alpha: 0.58),
+                          ? Colors.black.withValues(alpha: 0.16)
+                          : Colors.white.withValues(alpha: 0.10),
                       child: const SizedBox.expand(),
                     ),
                   ),
@@ -406,6 +410,7 @@ class _UserShellState extends State<UserShell> {
             ),
           ),
         ],
+      ),
       ),
       ),
     );

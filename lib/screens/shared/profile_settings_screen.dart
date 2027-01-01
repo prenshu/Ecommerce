@@ -983,8 +983,10 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
         children: [
-          // Profile Hero Card
+          // Profile Hero Card (keep blur off inside scrolling ListView so
+          // Android Impeller never collides with floating nav bar glass).
           GlassContainer(
+            enableBlur: false,
             padding: const EdgeInsets.all(16),
             child: Row(
               children: [

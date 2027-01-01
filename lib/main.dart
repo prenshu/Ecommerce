@@ -3,6 +3,7 @@ import 'package:app_links/app_links.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_renderer/liquid_glass_renderer.dart';
 import 'package:provider/provider.dart';
 import 'screens/admin/admin_shell.dart';
 import 'screens/auth/auth_screen.dart';
@@ -21,6 +22,7 @@ void main() {
     try {
       FirebaseMessaging.onBackgroundMessage(snapMartBackgroundMessageHandler);
     } catch (_) {}
+    unawaited(LiquidGlass.precache().catchError((_) {}));
   }
   runApp(const EcommerceApp());
 }

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:liquid_glass_renderer/liquid_glass_renderer.dart';
 import 'package:provider/provider.dart';
 
 import '../models/models.dart';
@@ -143,6 +144,7 @@ class GlassContainer extends StatelessWidget {
     this.borderRadius,
     this.blur,
     this.enableBlur = true,
+    this.useBackdropGroup = false,
     this.color,
   });
 
@@ -151,25 +153,71 @@ class GlassContainer extends StatelessWidget {
   final double? borderRadius;
   final double? blur;
   final bool enableBlur;
+  final bool useBackdropGroup;
   final Color? color;
-
-  static final Map<double, ImageFilter> _blurFilterCache = {};
-
-  static ImageFilter _cachedBlur(double sigma) =>
-      _blurFilterCache.putIfAbsent(
-        sigma,
-        () => ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-      );
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.storeTokens;
+    final brightness = Theme.of(context).brightness;
     final darkT = tokens.darkFactor;
     final radius = borderRadius ?? tokens.cardRadius;
     final useGlass = tokens.glassEnabled;
     final strength = tokens.glassStrength;
     final effectiveBlur =
         (enableBlur && useGlass) ? (blur ?? tokens.glassBlurSigma) : 0.0;
+
+    // Real Impeller / Flutter GPU optical Liquid Glass (refraction, bevels,
+    // frost, directional glint) — auto-falls back to FakeGlass on Web/tests.
+    if (effectiveBlur > 0 && !tokens.isBrutalist) {
+      final (double tintAmount, double frost) = switch (tokens.glassLevel) {
+        GlassLevel.ultra => (0.04, 2.6),
+        GlassLevel.liquid => (0.24, 4.5),
+        GlassLevel.subtle => (0.56, 6.5),
+        GlassLevel.off => (1.0, 0.0),
+      };
+      final safeTint = color ??
+          tokens.glassColor.withValues(
+            alpha: lerpDouble(0.10, 0.14, darkT)!,
+          );
+      final shapeRadius = radius >= 500 ? 34.0 : radius;
+      final shape = LiquidRoundedSuperellipse(borderRadius: shapeRadius);
+
+      return RepaintBoundary(
+        child: CustomPaint(
+          painter: _OuterGlassShadowPainter(
+            radius: shapeRadius,
+            shadowColor: Colors.black.withValues(
+              alpha: lerpDouble(0.10, 0.34, darkT)!,
+            ),
+            blurSigma: 14,
+            offset: const Offset(0, 7),
+          ),
+          child: LiquidGlass.withOwnLayer(
+            shape: shape,
+            useBackdropGroup:
+                useBackdropGroup && BackdropGroup.of(context) != null,
+            shadows: const [],
+            settings: LiquidGlassSettings.ios27Regular(
+              brightness: brightness,
+              tintAmount: tintAmount,
+              frost: frost,
+            ),
+            appearance: LiquidGlassAppearance.ios27Regular(
+              brightness: brightness,
+              tint: safeTint,
+            ),
+            child: Padding(
+              padding: padding,
+              child: Material(
+                type: MaterialType.transparency,
+                child: child,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     final darkBase = (0.78 - strength * 0.34).clamp(0.36, 0.90);
     final lightBase = (0.86 - strength * 0.30).clamp(0.48, 0.94);
@@ -315,16 +363,104 @@ class GlassContainer extends StatelessWidget {
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(radius),
-          child: effectiveBlur > 0
-              ? BackdropFilter(
-                  filter: _cachedBlur(effectiveBlur),
-                  child: decorated,
-                )
-              : decorated,
+          child: decorated,
         ),
       ),
     );
   }
+}
+
+/// Circular floating Liquid Glass icon button (iOS 26/27 toolbar style),
+/// preserving SnapMart's exact theme colors and elastic press feedback.
+class GlassIconButton extends StatelessWidget {
+  const GlassIconButton({
+    super.key,
+    required this.icon,
+    required this.onPressed,
+    this.tooltip,
+    this.size = 42,
+  });
+
+  final Widget icon;
+  final VoidCallback? onPressed;
+  final String? tooltip;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final btn = SizedBox(
+      width: size,
+      height: size,
+      child: Center(
+        child: IconButton(
+          padding: EdgeInsets.zero,
+          constraints: BoxConstraints.tightFor(width: size, height: size),
+          tooltip: tooltip,
+          onPressed: onPressed,
+          icon: icon,
+        ),
+      ),
+    );
+
+    return LiquidTouchSurface(
+      mode: LiquidTouchMode.icon,
+      borderRadius: size / 2,
+      enabled: onPressed != null,
+      child: GlassContainer(
+        padding: EdgeInsets.zero,
+        borderRadius: size / 2,
+        enableBlur: true,
+        child: btn,
+      ),
+    );
+  }
+}
+
+class _OuterGlassShadowPainter extends CustomPainter {
+  const _OuterGlassShadowPainter({
+    required this.radius,
+    required this.shadowColor,
+    required this.blurSigma,
+    required this.offset,
+  });
+
+  final double radius;
+  final Color shadowColor;
+  final double blurSigma;
+  final Offset offset;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0 || shadowColor.a <= 0.004) return;
+    final rect = Offset.zero & size;
+    final maxR = (size.shortestSide) / 2;
+    final rrect = RRect.fromRectAndRadius(
+      rect,
+      Radius.circular(radius.clamp(0.0, maxR)),
+    );
+    final pad = blurSigma * 3 + offset.distance + 8;
+    final outside = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(rect.inflate(pad))
+      ..addRRect(rrect);
+
+    canvas.save();
+    canvas.clipPath(outside);
+    canvas.drawRRect(
+      rrect.shift(offset),
+      Paint()
+        ..color = shadowColor
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, blurSigma),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _OuterGlassShadowPainter oldDelegate) =>
+      oldDelegate.radius != radius ||
+      oldDelegate.shadowColor != shadowColor ||
+      oldDelegate.blurSigma != blurSigma ||
+      oldDelegate.offset != offset;
 }
 
 class _LiquidGlassRimPainter extends CustomPainter {

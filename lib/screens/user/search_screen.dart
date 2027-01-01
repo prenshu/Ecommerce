@@ -660,13 +660,14 @@ class _SearchScreenState extends State<SearchScreen> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                LiquidTouchSurface(
-                  mode: LiquidTouchMode.icon,
-                  borderRadius: 16,
-                  child: IconButton.filledTonal(
-                    tooltip: 'Filters & Sort',
-                    onPressed: () => _openFilterSheet(state),
-                    icon: const Icon(Icons.tune_rounded),
+                GlassIconButton(
+                  tooltip: 'Filters & Sort',
+                  size: 46,
+                  onPressed: () => _openFilterSheet(state),
+                  icon: Icon(
+                    Icons.tune_rounded,
+                    color: tokens.textPrimary,
+                    size: 21,
                   ),
                 ),
               ],

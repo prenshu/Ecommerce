@@ -115,8 +115,8 @@ class _AdminShellState extends State<AdminShell> {
                       borderRadius: 999,
                       enableBlur: true,
                       color: Theme.of(context).brightness == Brightness.dark
-                          ? Colors.black.withValues(alpha: 0.36)
-                          : Colors.white.withValues(alpha: 0.58),
+                          ? Colors.black.withValues(alpha: 0.16)
+                          : Colors.white.withValues(alpha: 0.10),
                       child: const SizedBox.expand(),
                     ),
                   ),

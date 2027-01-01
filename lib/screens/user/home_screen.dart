@@ -157,37 +157,32 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                 ),
-                // Notifications bell
-                LiquidTouchSurface(
-                  mode: LiquidTouchMode.icon,
-                  borderRadius: 20,
-                  child: IconButton(
-                    tooltip: 'Order Notifications',
-                    onPressed: widget.onOpenNotifications,
-                    icon: AnimatedNumericBadge(
-                      count: state.unreadNotificationCount,
-                      badgeColor: const Color(0xFFEF4444),
-                      child: Icon(
-                        Icons.notifications_none_rounded,
-                        color: tokens.textPrimary,
-                      ),
+                // Notifications bell (real Liquid Glass circular button)
+                GlassIconButton(
+                  tooltip: 'Order Notifications',
+                  onPressed: widget.onOpenNotifications,
+                  icon: AnimatedNumericBadge(
+                    count: state.unreadNotificationCount,
+                    badgeColor: const Color(0xFFEF4444),
+                    child: Icon(
+                      Icons.notifications_none_rounded,
+                      color: tokens.textPrimary,
+                      size: 21,
                     ),
                   ),
                 ),
-                // Live Cart bag icon with numeric badge
+                const SizedBox(width: 8),
+                // Live Cart bag icon with numeric badge (real Liquid Glass)
                 FlyToBagTarget(
-                  child: LiquidTouchSurface(
-                    mode: LiquidTouchMode.icon,
-                    borderRadius: 20,
-                    child: IconButton(
-                      tooltip: 'Shopping Bag',
-                      onPressed: widget.onOpenCart,
-                      icon: AnimatedNumericBadge(
-                        count: state.cartCount,
-                        child: Icon(
-                          Icons.shopping_bag_outlined,
-                          color: tokens.textPrimary,
-                        ),
+                  child: GlassIconButton(
+                    tooltip: 'Shopping Bag',
+                    onPressed: widget.onOpenCart,
+                    icon: AnimatedNumericBadge(
+                      count: state.cartCount,
+                      child: Icon(
+                        Icons.shopping_bag_outlined,
+                        color: tokens.textPrimary,
+                        size: 21,
                       ),
                     ),
                   ),

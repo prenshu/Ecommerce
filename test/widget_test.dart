@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_renderer/liquid_glass_renderer.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -690,7 +691,7 @@ void main() {
           ),
         ),
       );
-      expect(find.byType(BackdropFilter), findsOneWidget);
+      expect(find.byType(LiquidGlass), findsOneWidget);
 
       await tester.pumpWidget(
         MaterialApp(
@@ -710,7 +711,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byType(BackdropFilter), findsNothing);
+      expect(find.byType(LiquidGlass), findsNothing);
     },
   );
 
@@ -1612,6 +1613,36 @@ void main() {
       await tester.tap(find.text('Profile').first);
       await tester.pumpAndSettle();
       expect(selected, 4);
+
+      // Hold & slight vertical pull on active Profile tab stays on Profile cleanly
+      final profilePos = Offset(barRect.right - 35, barRect.center.dy);
+      final hold = await tester.startGesture(profilePos);
+      await tester.pump(const Duration(milliseconds: 140));
+      await hold.moveBy(const Offset(2, -10));
+      await tester.pump(const Duration(milliseconds: 100));
+      await hold.up();
+      await tester.pumpAndSettle();
+      expect(selected, 4);
+
+      // Drag from rightmost Profile (index 4) all the way to leftmost Home (index 0)
+      final dragBack = await tester.startGesture(profilePos);
+      await tester.pump(const Duration(milliseconds: 80));
+      await dragBack.moveTo(Offset(barRect.left + 35, barRect.center.dy));
+      await tester.pump(const Duration(milliseconds: 120));
+      await dragBack.up();
+      await tester.pumpAndSettle();
+      expect(selected, 0);
+
+      // Tap back to Profile, then tap Home (reverse tap-lift path)
+      await tester.tap(find.text('Profile').first);
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pumpAndSettle();
+      expect(selected, 4);
+
+      await tester.tap(find.text('Home').first);
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pumpAndSettle();
+      expect(selected, 0);
     },
   );
 

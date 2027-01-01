@@ -983,6 +983,24 @@ class AppTheme {
           ),
         ),
       ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: t.glassEnabled
+            ? t.surfaceCard.withValues(
+                alpha: isDark
+                    ? (0.86 - t.glassStrength * 0.16)
+                    : (0.90 - t.glassStrength * 0.12),
+              )
+            : t.surfaceCard,
+        surfaceTintColor: Colors.transparent,
+        elevation: t.isBrutalist ? 0 : 8,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(t.cardRadius),
+          side: BorderSide(
+            color: t.glassEnabled ? t.glassBorderColor : t.borderColor,
+            width: t.isBrutalist ? 2 : 1.1,
+          ),
+        ),
+      ),
       extensions: [t],
     );
     _themeCache[key] = built;
