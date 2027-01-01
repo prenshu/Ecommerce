@@ -140,7 +140,9 @@ void main() {
     await tester.drag(find.byType(ListView).first, const Offset(0, -350));
     await tester.pumpAndSettle();
     expect(
-      find.text('No products in inventory yet (0 items • 0 stock).'),
+      find.text(
+        '₹0 total • Sales velocity will appear once shoppers place orders.',
+      ),
       findsOneWidget,
     );
   });
@@ -580,7 +582,7 @@ void main() {
       expect(state.hasRestockAlert(item.id), false);
       expect(state.notifications.first.title, contains('Back in Stock'));
 
-      // Redeem points at checkout -> deducts 100 pts ($5.00 off $50.00)
+      // Redeem points at checkout -> capped at 50% of ₹50 (25 pts = ₹25 off)
       state.addToCart(state.products.firstWhere((p) => p.id == item.id));
       final orderRes = await state.placeOrder(
         address: address,
@@ -590,13 +592,13 @@ void main() {
       );
       expect(orderRes.error, isNull);
       final order = orderRes.order!;
-      expect(order.pointsRedeemed, 100);
-      expect(order.pointsDiscount, 5.0);
-      expect(state.userRewardPoints, 0);
+      expect(order.pointsRedeemed, 25);
+      expect(order.pointsDiscount, 25.0);
+      expect(state.userRewardPoints, 75);
 
-      // Deliver order -> earns points = order.total.floor()
+      // Deliver order -> earns (order.total / 100).floor() loyalty points
       await state.advanceOrderStatus(order.id, OrderStatus.delivered);
-      expect(state.userRewardPoints, order.total.floor());
+      expect(state.userRewardPoints, 75 + (order.total / 100).floor());
 
       // Generate Invoice PDF bytes
       final pdfBytes = await buildOrderInvoicePdf(order, storeName: 'SnapMart');
@@ -921,7 +923,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.drag(find.byType(ListView).first, const Offset(0, -1200));
+      await tester.scrollUntilVisible(
+        find.text('Sign Out'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.text('Sign Out'));
       await tester.pumpAndSettle();

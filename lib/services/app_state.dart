@@ -41,6 +41,7 @@ class AppState extends ChangeNotifier {
   bool _googleSignInInitialized = false;
   bool _isBootstrapping = true;
   bool _isLoadingProducts = false;
+  bool _isPlacingOrder = false;
   int? _requestedUserTab;
 
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _productsSub;
@@ -514,7 +515,7 @@ function doPost(e) {
               'walletBalance': FieldValue.increment(delta),
               'walletTransactions': FieldValue.arrayUnion([tx.toMap()]),
             }, SetOptions(merge: true))
-            .catchError((_) {}),
+            .catchError((Object e) => _handleFirestoreError('wallet update', e)),
       );
     }
     notifyListeners();
@@ -717,7 +718,7 @@ function doPost(e) {
               ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
             notifyListeners();
           },
-          onError: (_) {},
+          onError: (Object e) => _handleFirestoreListenerError('promos', e),
         );
 
     _bannersSub?.cancel();
@@ -732,7 +733,7 @@ function doPost(e) {
               ..sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
             notifyListeners();
           },
-          onError: (_) {},
+          onError: (Object e) => _handleFirestoreListenerError('banners', e),
         );
 
     _storeConfigSub?.cancel();
@@ -832,7 +833,7 @@ function doPost(e) {
             }
             notifyListeners();
           },
-          onError: (_) {},
+          onError: (Object e) => _handleFirestoreListenerError('store config', e),
         );
   }
 
@@ -875,7 +876,7 @@ function doPost(e) {
               ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
             notifyListeners();
           },
-          onError: (_) {},
+          onError: (Object e) => _handleFirestoreListenerError('reviews', e),
         );
   }
 
@@ -914,55 +915,7 @@ function doPost(e) {
     );
     _subscribeToProducts();
     _subscribeToPublicCmsAndConfig();
-
-    _ordersSub?.cancel();
-    final ordersRef = FirebaseFirestore.instance.collection('orders');
-    final query = _currentUser!.isAdmin
-        ? ordersRef
-        : ordersRef.where('userId', isEqualTo: _currentUser!.uid);
-
-    _ordersSub = query.snapshots().listen(
-      (snap) {
-        _orders = snap.docs
-            .map((d) => OrderModel.fromMap({...d.data(), 'id': d.id}))
-            .toList()
-          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-        notifyListeners();
-      },
-      onError: (_) {},
-    );
-
-    _ticketsSub?.cancel();
-    final ticketsRef = FirebaseFirestore.instance.collection('support_tickets');
-    final ticketsQuery = _currentUser!.isAdmin
-        ? ticketsRef
-        : ticketsRef.where('userId', isEqualTo: _currentUser!.uid);
-    _ticketsSub = ticketsQuery.snapshots().listen(
-      (snap) {
-        _supportTickets = snap.docs
-            .map((d) => SupportTicket.fromMap({...d.data(), 'id': d.id}))
-            .toList()
-          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-        notifyListeners();
-      },
-      onError: (_) {},
-    );
-
-    _chatsSub?.cancel();
-    final chatsRef = FirebaseFirestore.instance.collection('support_chats');
-    final chatsQuery = _currentUser!.isAdmin
-        ? chatsRef
-        : chatsRef.where('userId', isEqualTo: _currentUser!.uid);
-    _chatsSub = chatsQuery.snapshots().listen(
-      (snap) {
-        _remoteSupportChats = snap.docs
-            .map((d) => SupportMessage.fromMap({...d.data(), 'id': d.id}))
-            .toList()
-          ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
-        notifyListeners();
-      },
-      onError: (_) {},
-    );
+    _attachRoleScopedListeners();
 
     _selfUserSub?.cancel();
     final selfUid = _currentUser!.uid;
@@ -979,14 +932,84 @@ function doPost(e) {
               unawaited(signOut());
               return;
             }
+            final prev = _currentUser;
             _currentUser = updated;
+            final roleChanged = prev != null &&
+                (prev.role != updated.role ||
+                    prev.sellerStatus != updated.sellerStatus);
+            if (roleChanged) {
+              _attachRoleScopedListeners();
+            }
+            if (roleChanged ||
+                (prev != null && prev.promoAlerts != updated.promoAlerts)) {
+              unawaited(
+                PushNotificationService.instance.syncUser(
+                  updated,
+                  firebaseReady: _firebaseReady,
+                ),
+              );
+            }
             notifyListeners();
           },
-          onError: (_) {},
+          onError: (Object e) => _handleFirestoreListenerError('current user', e),
         );
+  }
+
+  void _attachRoleScopedListeners() {
+    final user = _currentUser;
+    if (user == null || !_firebaseReady) return;
+
+    _ordersSub?.cancel();
+    final ordersRef = FirebaseFirestore.instance.collection('orders');
+    final query = user.isAdmin
+        ? ordersRef
+        : ordersRef.where('userId', isEqualTo: user.uid);
+
+    _ordersSub = query.snapshots().listen(
+      (snap) {
+        _orders = snap.docs
+            .map((d) => OrderModel.fromMap({...d.data(), 'id': d.id}))
+            .toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        notifyListeners();
+      },
+      onError: (Object e) => _handleFirestoreListenerError('orders', e),
+    );
+
+    _ticketsSub?.cancel();
+    final ticketsRef = FirebaseFirestore.instance.collection('support_tickets');
+    final ticketsQuery = user.isAdmin
+        ? ticketsRef
+        : ticketsRef.where('userId', isEqualTo: user.uid);
+    _ticketsSub = ticketsQuery.snapshots().listen(
+      (snap) {
+        _supportTickets = snap.docs
+            .map((d) => SupportTicket.fromMap({...d.data(), 'id': d.id}))
+            .toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        notifyListeners();
+      },
+      onError: (Object e) => _handleFirestoreListenerError('support tickets', e),
+    );
+
+    _chatsSub?.cancel();
+    final chatsRef = FirebaseFirestore.instance.collection('support_chats');
+    final chatsQuery = user.isAdmin
+        ? chatsRef
+        : chatsRef.where('userId', isEqualTo: user.uid);
+    _chatsSub = chatsQuery.snapshots().listen(
+      (snap) {
+        _remoteSupportChats = snap.docs
+            .map((d) => SupportMessage.fromMap({...d.data(), 'id': d.id}))
+            .toList()
+          ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+        notifyListeners();
+      },
+      onError: (Object e) => _handleFirestoreListenerError('support chats', e),
+    );
 
     _usersSub?.cancel();
-    if (_currentUser!.isAdmin) {
+    if (user.isAdmin) {
       _usersSub = FirebaseFirestore.instance
           .collection('users')
           .snapshots()
@@ -997,17 +1020,20 @@ function doPost(e) {
                   .toList();
               notifyListeners();
             },
-            onError: (_) {},
+            onError: (Object e) => _handleFirestoreListenerError('users', e),
           );
       unawaited(_loadAdminInviteCode());
+    } else {
+      _usersSub = null;
+      _allUsers = [];
     }
 
     _sellerOrdersSub?.cancel();
-    if (_currentUser!.isAdmin || _currentUser!.isSeller) {
+    if (user.isAdmin || user.isSeller) {
       final soRef = FirebaseFirestore.instance.collection('seller_orders');
-      final soQuery = _currentUser!.isAdmin
+      final soQuery = user.isAdmin
           ? soRef
-          : soRef.where('sellerId', isEqualTo: _currentUser!.uid);
+          : soRef.where('sellerId', isEqualTo: user.uid);
       _sellerOrdersSub = soQuery.snapshots().listen(
         (snap) {
           _sellerOrders = snap.docs
@@ -1016,16 +1042,19 @@ function doPost(e) {
             ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
           notifyListeners();
         },
-        onError: (_) {},
+        onError: (Object e) => _handleFirestoreListenerError('seller orders', e),
       );
+    } else {
+      _sellerOrdersSub = null;
+      _sellerOrders = [];
     }
 
     _payoutsSub?.cancel();
-    if (_currentUser!.isAdmin || _currentUser!.isSeller) {
+    if (user.isAdmin || user.isSeller) {
       final payRef = FirebaseFirestore.instance.collection('payout_requests');
-      final payQuery = _currentUser!.isAdmin
+      final payQuery = user.isAdmin
           ? payRef
-          : payRef.where('sellerId', isEqualTo: _currentUser!.uid);
+          : payRef.where('sellerId', isEqualTo: user.uid);
       _payoutsSub = payQuery.snapshots().listen(
         (snap) {
           _payoutRequests = snap.docs
@@ -1034,8 +1063,11 @@ function doPost(e) {
             ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
           notifyListeners();
         },
-        onError: (_) {},
+        onError: (Object e) => _handleFirestoreListenerError('payout requests', e),
       );
+    } else {
+      _payoutsSub = null;
+      _payoutRequests = [];
     }
   }
 
@@ -1162,7 +1194,7 @@ function doPost(e) {
             'customCategories': _customCategories,
             'customDeliveryTags': _customDeliveryTags,
           }, SetOptions(merge: true))
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('store settings', e));
     }
     notifyListeners();
   }
@@ -1832,7 +1864,7 @@ function doPost(e) {
         unawaited(
           FirebaseAuth.instance.currentUser
               ?.updateDisplayName(updated.name)
-              .catchError((_) {}),
+              .catchError((Object e) => _handleFirestoreError('display name', e)),
         );
       }
     }
@@ -2122,13 +2154,18 @@ function doPost(e) {
     bool redeemPoints = false,
     bool useWallet = false,
   }) async {
-    final user = _currentUser;
-    if (user == null) {
-      return (order: null, error: 'Please sign in to place an order.');
+    if (_isPlacingOrder) {
+      return (order: null, error: 'Order is already being placed. Please wait.');
     }
-    if (_cart.isEmpty) {
-      return (order: null, error: 'Your shopping bag is empty.');
-    }
+    _isPlacingOrder = true;
+    try {
+      final user = _currentUser;
+      if (user == null) {
+        return (order: null, error: 'Please sign in to place an order.');
+      }
+      if (_cart.isEmpty) {
+        return (order: null, error: 'Your shopping bag is empty.');
+      }
 
     // Validate live stock & refresh live product snapshots
     final items = <CartItem>[];
@@ -2176,7 +2213,7 @@ function doPost(e) {
                 .collection('promos')
                 .doc(updatedPromo.id)
                 .set({'usageCount': updatedPromo.usageCount}, SetOptions(merge: true))
-                .catchError((_) {}),
+                .catchError((Object e) => _handleFirestoreError('promo usage', e)),
           );
         }
       }
@@ -2285,8 +2322,8 @@ function doPost(e) {
             FirebaseFirestore.instance
                 .collection('products')
                 .doc(updatedProd.id)
-                .set({'stock': updatedProd.stock}, SetOptions(merge: true))
-                .catchError((_) {}),
+                .set({'stock': FieldValue.increment(-item.quantity)}, SetOptions(merge: true))
+                .catchError((Object e) => _handleFirestoreError('product stock', e)),
           );
         }
       }
@@ -2387,7 +2424,7 @@ function doPost(e) {
               .collection('seller_orders')
               .doc(sellerOrder.id)
               .set(sellerOrder.toMap())
-              .catchError((_) {}),
+              .catchError((Object e) => _handleFirestoreError('seller order', e)),
         );
         unawaited(
           FirebaseFirestore.instance
@@ -2396,7 +2433,7 @@ function doPost(e) {
               .set({
                 'sellerPendingBalance': FieldValue.increment(net),
               }, SetOptions(merge: true))
-              .catchError((_) {}),
+              .catchError((Object e) => _handleFirestoreError('seller pending balance', e)),
         );
       }
       final sIdx = _allUsers.indexWhere((u) => u.uid == entry.key);
@@ -2436,6 +2473,9 @@ function doPost(e) {
 
     notifyListeners();
     return (order: order, error: null);
+    } finally {
+      _isPlacingOrder = false;
+    }
   }
 
   Future<void> advanceOrderStatus(
@@ -2492,7 +2532,7 @@ function doPost(e) {
           .collection('orders')
           .doc(updated.id)
           .set(updated.toMap(), SetOptions(merge: true))
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('order status', e));
     }
 
     // Credit Loyalty Points once when delivered
@@ -2513,10 +2553,16 @@ function doPost(e) {
               .set({
                 'rewardPoints': FieldValue.increment(earnedPoints),
               }, SetOptions(merge: true))
-              .catchError((_) {}),
+              .catchError((Object e) => _handleFirestoreError('reward points', e)),
         );
       }
     }
+
+    await _syncSellerOrdersFromParent(
+      updated,
+      status: next,
+      note: note,
+    );
 
     emitPushNotification(
       title: '${updated.id}: ${next.label}',
@@ -2590,7 +2636,7 @@ function doPost(e) {
           .collection('orders')
           .doc(updated.id)
           .set(updated.toMap(), SetOptions(merge: true))
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('return request', e));
     }
 
     emitPushNotification(
@@ -2657,7 +2703,7 @@ function doPost(e) {
           .collection('orders')
           .doc(updated.id)
           .set(updated.toMap(), SetOptions(merge: true))
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('return refund', e));
     }
 
     // Credit wallet: full order total if wallet chosen, or return any wallet amount spent
@@ -2702,9 +2748,13 @@ function doPost(e) {
     String orderId, {
     bool refundToWallet = true,
   }) async {
+    final user = _currentUser;
     final idx = _orders.indexWhere((o) => o.id == orderId);
     if (idx < 0) return;
     final order = _orders[idx];
+    if (user == null || (!user.isAdmin && user.uid != order.userId)) {
+      return;
+    }
     if (order.status != OrderStatus.placed &&
         order.status != OrderStatus.packed) {
       return;
@@ -2726,8 +2776,8 @@ function doPost(e) {
             FirebaseFirestore.instance
                 .collection('products')
                 .doc(restored.id)
-                .set({'stock': restored.stock}, SetOptions(merge: true))
-                .catchError((_) {}),
+                .set({'stock': FieldValue.increment(item.quantity)}, SetOptions(merge: true))
+                .catchError((Object e) => _handleFirestoreError('restored stock', e)),
           );
         }
       }
@@ -2756,16 +2806,36 @@ function doPost(e) {
           .collection('orders')
           .doc(updated.id)
           .set(updated.toMap(), SetOptions(merge: true))
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('order cancellation', e));
     }
 
     // Refund any redeemed loyalty points when order is cancelled before shipment
-    if (order.pointsRedeemed > 0 && _currentUser?.uid == order.userId) {
-      await updateUserProfile(
-        _currentUser!.copyWith(
-          rewardPoints: _currentUser!.rewardPoints + order.pointsRedeemed,
-        ),
-      );
+    if (order.pointsRedeemed > 0) {
+      if (_currentUser?.uid == order.userId) {
+        await updateUserProfile(
+          _currentUser!.copyWith(
+            rewardPoints: _currentUser!.rewardPoints + order.pointsRedeemed,
+          ),
+        );
+      } else {
+        final uIdx = _allUsers.indexWhere((u) => u.uid == order.userId);
+        if (uIdx >= 0) {
+          _allUsers[uIdx] = _allUsers[uIdx].copyWith(
+            rewardPoints: _allUsers[uIdx].rewardPoints + order.pointsRedeemed,
+          );
+        }
+        if (_firebaseReady) {
+          unawaited(
+            FirebaseFirestore.instance
+                .collection('users')
+                .doc(order.userId)
+                .set({
+                  'rewardPoints': FieldValue.increment(order.pointsRedeemed),
+                }, SetOptions(merge: true))
+                .catchError((Object e) => _handleFirestoreError('refunded reward points', e)),
+          );
+        }
+      }
     }
 
     final walletCredit = refundToWallet ? order.total : order.walletUsed;
@@ -2859,7 +2929,7 @@ function doPost(e) {
             .collection('reviews')
             .doc(review.id)
             .set(review.toMap())
-            .catchError((_) {}),
+            .catchError((Object e) => _handleFirestoreError('review', e)),
       );
     }
 
@@ -2918,7 +2988,7 @@ function doPost(e) {
           .collection('reviews')
           .doc(updated.id)
           .set(updated.toMap())
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('review update', e));
     }
     _recomputeProductRating(updated.productId, countDelta: 0);
     notifyListeners();
@@ -2944,7 +3014,7 @@ function doPost(e) {
           .collection('reviews')
           .doc(existing.id)
           .delete()
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('review deletion', e));
     }
     _recomputeProductRating(existing.productId, countDelta: -1);
     notifyListeners();
@@ -2977,7 +3047,7 @@ function doPost(e) {
               'rating': nextRating,
               'reviewCount': nextCount,
             }, SetOptions(merge: true))
-            .catchError((_) {}),
+            .catchError((Object e) => _handleFirestoreError('product rating', e)),
       );
     }
   }
@@ -2993,7 +3063,7 @@ function doPost(e) {
             .collection('reviews')
             .doc(reviewId)
             .set({'helpfulCount': nextCount}, SetOptions(merge: true))
-            .catchError((_) {}),
+            .catchError((Object e) => _handleFirestoreError('review helpful count', e)),
       );
     }
     notifyListeners();
@@ -3036,7 +3106,7 @@ function doPost(e) {
           .collection('products')
           .doc(product.id)
           .set(product.toMap())
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('product', e));
     }
     await _notifyRestockIfNeeded(prevStock, product);
     notifyListeners();
@@ -3100,7 +3170,7 @@ function doPost(e) {
           .collection('products')
           .doc(productId)
           .delete()
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('product deletion', e));
     }
     notifyListeners();
   }
@@ -3125,7 +3195,7 @@ function doPost(e) {
           .collection('products')
           .doc(updated.id)
           .set({'stock': nextStock}, SetOptions(merge: true))
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('stock adjustment', e));
     }
     await _notifyRestockIfNeeded(prevStock, updated);
     notifyListeners();
@@ -3154,7 +3224,7 @@ function doPost(e) {
       count++;
     }
     if (count > 0 && batch != null) {
-      await batch.commit().catchError((_) {});
+      await batch.commit().catchError((Object e) => _handleFirestoreError('product batch update', e));
     }
     notifyListeners();
     return count;
@@ -3197,7 +3267,7 @@ function doPost(e) {
       }
     }
     if (count > 0 && batch != null) {
-      await batch.commit().catchError((_) {});
+      await batch.commit().catchError((Object e) => _handleFirestoreError('product batch update', e));
     }
     notifyListeners();
     return count;
@@ -3220,7 +3290,7 @@ function doPost(e) {
           .collection('promos')
           .doc(normalized.id)
           .set(normalized.toMap())
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('promo code', e));
     }
     if (normalized.isActive && normalized.isFlashBanner) {
       final offer = normalized.discountType == PromoDiscountType.percent
@@ -3245,7 +3315,7 @@ function doPost(e) {
           .collection('promos')
           .doc(promoId)
           .set({'isActive': active}, SetOptions(merge: true))
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('promo status', e));
     }
     notifyListeners();
   }
@@ -3257,7 +3327,7 @@ function doPost(e) {
           .collection('promos')
           .doc(promoId)
           .delete()
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('promo deletion', e));
     }
     notifyListeners();
   }
@@ -3275,7 +3345,7 @@ function doPost(e) {
           .collection('banners')
           .doc(banner.id)
           .set(banner.toMap())
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('banner', e));
     }
     notifyListeners();
   }
@@ -3287,7 +3357,7 @@ function doPost(e) {
           .collection('banners')
           .doc(bannerId)
           .delete()
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('banner deletion', e));
     }
     notifyListeners();
   }
@@ -3309,7 +3379,7 @@ function doPost(e) {
       _banners[i] = _banners[i].copyWith(orderIndex: i);
       batch?.set(col!.doc(_banners[i].id), {'orderIndex': i}, SetOptions(merge: true));
     }
-    await batch?.commit().catchError((_) {});
+    await batch?.commit().catchError((Object e) => _handleFirestoreError('banner order', e));
     notifyListeners();
   }
 
@@ -3372,7 +3442,7 @@ function doPost(e) {
           .collection('orders')
           .doc(updated.id)
           .set(updated.toMap(), SetOptions(merge: true))
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('order update', e));
     }
     if (status == OrderStatus.delivered &&
         current.pointsEarned == 0 &&
@@ -3391,10 +3461,17 @@ function doPost(e) {
               .set({
                 'rewardPoints': FieldValue.increment(earnedPoints),
               }, SetOptions(merge: true))
-              .catchError((_) {}),
+              .catchError((Object e) => _handleFirestoreError('reward points', e)),
         );
       }
     }
+    await _syncSellerOrdersFromParent(
+      updated,
+      status: status,
+      trackingNumber: trackingNumber,
+      estimatedDelivery: estimatedDelivery,
+      note: note,
+    );
     emitPushNotification(
       title: '${updated.id}: ${status.label}',
       body: note,
@@ -3419,7 +3496,7 @@ function doPost(e) {
           .collection('users')
           .doc(uid)
           .set({'isDisabled': disabled}, SetOptions(merge: true))
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('user status', e));
     }
     notifyListeners();
   }
@@ -3453,7 +3530,7 @@ function doPost(e) {
           .collection('users')
           .doc(uid)
           .set(updates, SetOptions(merge: true))
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('user profile', e));
     }
     notifyListeners();
   }
@@ -3488,6 +3565,47 @@ function doPost(e) {
   }
 
   // ==================== NOTIFICATIONS ====================
+
+  String? _lastSyncError;
+  DateTime? _lastSyncErrorAt;
+
+  /// Most recent Firestore write error message, or null when synced cleanly.
+  String? get lastSyncError => _lastSyncError;
+
+  void clearLastSyncError() {
+    if (_lastSyncError == null) return;
+    _lastSyncError = null;
+    notifyListeners();
+  }
+
+  void _handleFirestoreError(String action, Object error) {
+    final msg =
+        'Could not save $action. Please check your connection and try again.';
+    _lastSyncError = msg;
+    debugPrint('Firestore sync failed ($action): $error');
+    final now = DateTime.now();
+    if (_lastSyncErrorAt == null ||
+        now.difference(_lastSyncErrorAt!) >= const Duration(seconds: 5)) {
+      _lastSyncErrorAt = now;
+      final item = PushNotificationItem(
+        id: _uuid.v4(),
+        title: 'Sync Failed',
+        body: msg,
+        timestamp: now,
+      );
+      _activePushBanner = item;
+      _bannerTimer?.cancel();
+      _bannerTimer = Timer(const Duration(seconds: 4), () {
+        _activePushBanner = null;
+        notifyListeners();
+      });
+    }
+    notifyListeners();
+  }
+
+  void _handleFirestoreListenerError(String stream, Object error) {
+    debugPrint('Firestore listener error ($stream): $error');
+  }
 
   void emitPushNotification({
     required String title,
@@ -3757,7 +3875,7 @@ function doPost(e) {
               'createdAt': FieldValue.serverTimestamp(),
             })
             .then((_) {})
-            .catchError((_) {}),
+            .catchError((Object e) => _handleFirestoreError('email OTP', e)),
       );
     }
     return (
@@ -3834,7 +3952,7 @@ function doPost(e) {
           .collection('support_chats')
           .doc(userMsg.id)
           .set(userMsg.toMap())
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('support message', e));
     } else {
       _supportMessages.add(userMsg);
       notifyListeners();
@@ -3848,7 +3966,7 @@ function doPost(e) {
               .collection('support_chats')
               .doc(reply.id)
               .set(reply.toMap())
-              .catchError((_) {});
+              .catchError((Object e) => _handleFirestoreError('support reply', e));
         } else {
           _supportMessages.add(reply);
           notifyListeners();
@@ -3879,7 +3997,7 @@ function doPost(e) {
           .collection('support_chats')
           .doc(msg.id)
           .set(msg.toMap())
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('support message', e));
     } else {
       _remoteSupportChats.add(msg);
     }
@@ -3909,7 +4027,7 @@ function doPost(e) {
             .collection('support_chats')
             .doc(msg.id)
             .set(msg.toMap())
-            .catchError((_) {}),
+            .catchError((Object e) => _handleFirestoreError('support message', e)),
       );
     } else {
       _supportMessages.add(msg);
@@ -3939,7 +4057,7 @@ function doPost(e) {
           .collection('support_tickets')
           .doc(ticket.id)
           .set(ticket.toMap())
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('support ticket', e));
     }
     notifyListeners();
   }
@@ -3961,7 +4079,7 @@ function doPost(e) {
           .collection('support_tickets')
           .doc(ticketId)
           .set(updated.toMap(), SetOptions(merge: true))
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('support ticket update', e));
     }
     notifyListeners();
   }
@@ -4097,7 +4215,7 @@ function doPost(e) {
             'defaultCommissionRate': _defaultCommissionRate,
             'categoryCommissionRates': _categoryCommissionRates,
           }, SetOptions(merge: true))
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('commission settings', e));
     }
     notifyListeners();
   }
@@ -4120,7 +4238,7 @@ function doPost(e) {
             'sellerRejectionReason': '',
             'isDisabled': false,
           }, SetOptions(merge: true))
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('seller approval', e));
     }
     _sendRemotePush(
       topic: PushNotificationService.userTopic(uid),
@@ -4148,7 +4266,7 @@ function doPost(e) {
             'sellerStatus': SellerApprovalStatus.rejected.name,
             'sellerRejectionReason': clean,
           }, SetOptions(merge: true))
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('seller rejection', e));
     }
     _sendRemotePush(
       topic: PushNotificationService.userTopic(uid),
@@ -4178,7 +4296,7 @@ function doPost(e) {
             'approvalStatus': ProductApprovalStatus.approved.name,
             'rejectionReason': '',
           }, SetOptions(merge: true))
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('product approval', e));
     }
     if (updated.sellerId.isNotEmpty) {
       _sendRemotePush(
@@ -4209,7 +4327,7 @@ function doPost(e) {
             'approvalStatus': ProductApprovalStatus.rejected.name,
             'rejectionReason': clean,
           }, SetOptions(merge: true))
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('product rejection', e));
     }
     if (updated.sellerId.isNotEmpty) {
       _sendRemotePush(
@@ -4250,7 +4368,7 @@ function doPost(e) {
           .collection('products')
           .doc(submitted.id)
           .set(submitted.toMap())
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('seller product', e));
     }
     _sendRemotePush(
       topic: PushNotificationService.topicAdmin,
@@ -4260,6 +4378,119 @@ function doPost(e) {
     );
     notifyListeners();
     return null;
+  }
+
+  int _fulfillmentRank(OrderStatus status) {
+    switch (status) {
+      case OrderStatus.placed:
+        return 0;
+      case OrderStatus.packed:
+        return 1;
+      case OrderStatus.shipped:
+        return 2;
+      case OrderStatus.outForDelivery:
+        return 3;
+      case OrderStatus.delivered:
+        return 4;
+      case OrderStatus.completed:
+        return 5;
+      case OrderStatus.returnRequested:
+      case OrderStatus.returned:
+      case OrderStatus.refunded:
+        return -1;
+    }
+  }
+
+  Future<void> _syncSellerOrdersFromParent(
+    OrderModel parent, {
+    required OrderStatus status,
+    String? trackingNumber,
+    String? estimatedDelivery,
+    required String note,
+  }) async {
+    if (status == OrderStatus.refunded) {
+      await _reverseSellerOrdersForParent(parent.id);
+      return;
+    }
+    final now = DateTime.now();
+    for (int i = 0; i < _sellerOrders.length; i++) {
+      final so = _sellerOrders[i];
+      if (so.parentOrderId != parent.id || so.payoutStatus == 'reversed') {
+        continue;
+      }
+      final deliveredStamp =
+          (status == OrderStatus.delivered || status == OrderStatus.completed)
+              ? (so.deliveredAt ?? now)
+              : so.deliveredAt;
+      final canReleaseNow = status == OrderStatus.completed &&
+          so.payoutStatus == 'held' &&
+          so.payoutId == null &&
+          (!so.isCod || so.codCashReceived);
+      final updated = so.copyWith(
+        status: status,
+        deliveredAt: deliveredStamp,
+        trackingNumber: (trackingNumber != null && trackingNumber.trim().isNotEmpty)
+            ? trackingNumber.trim()
+            : so.trackingNumber,
+        estimatedDelivery:
+            (estimatedDelivery != null && estimatedDelivery.trim().isNotEmpty)
+                ? estimatedDelivery.trim()
+                : ((status == OrderStatus.delivered ||
+                        status == OrderStatus.completed)
+                    ? 'Delivered'
+                    : so.estimatedDelivery),
+        payoutStatus: canReleaseNow ? 'available' : so.payoutStatus,
+        history: [
+          ...so.history,
+          OrderStatusEvent(status: status, timestamp: now, note: note),
+        ],
+      );
+      _sellerOrders[i] = updated;
+      if (_firebaseReady) {
+        unawaited(
+          FirebaseFirestore.instance
+              .collection('seller_orders')
+              .doc(updated.id)
+              .set(updated.toMap(), SetOptions(merge: true))
+              .catchError((Object e) => _handleFirestoreError('seller order sync', e)),
+        );
+      }
+      if (canReleaseNow && so.sellerNetAmount > 0) {
+        final net = so.sellerNetAmount;
+        if (_currentUser?.uid == so.sellerId) {
+          final u = _currentUser!;
+          _currentUser = u.copyWith(
+            sellerPendingBalance:
+                (u.sellerPendingBalance - net).clamp(0.0, 9999999.0),
+            sellerBalance: u.sellerBalance + net,
+            sellerTotalEarned: u.sellerTotalEarned + net,
+          );
+        }
+        final sIdx = _allUsers.indexWhere((u) => u.uid == so.sellerId);
+        if (sIdx >= 0) {
+          final su = _allUsers[sIdx];
+          _allUsers[sIdx] = su.copyWith(
+            sellerPendingBalance:
+                (su.sellerPendingBalance - net).clamp(0.0, 9999999.0),
+            sellerBalance: su.sellerBalance + net,
+            sellerTotalEarned: su.sellerTotalEarned + net,
+          );
+        }
+        if (_firebaseReady) {
+          unawaited(
+            FirebaseFirestore.instance
+                .collection('users')
+                .doc(so.sellerId)
+                .set({
+                  'sellerPendingBalance': FieldValue.increment(-net),
+                  'sellerBalance': FieldValue.increment(net),
+                  'sellerTotalEarned': FieldValue.increment(net),
+                }, SetOptions(merge: true))
+                .catchError((Object e) => _handleFirestoreError('seller balance release', e)),
+          );
+        }
+      }
+    }
   }
 
   Future<String?> updateSellerOrderStatus(
@@ -4275,6 +4506,21 @@ function doPost(e) {
     final user = _currentUser;
     if (user == null || (!user.isAdmin && user.uid != current.sellerId)) {
       return 'You can only update your own seller orders.';
+    }
+    if (!user.isAdmin) {
+      final curRank = _fulfillmentRank(current.status);
+      final nextRank = _fulfillmentRank(status);
+      if (nextRank < 0) {
+        return 'Only Admins can mark orders as ${status.label}.';
+      }
+      if (curRank >= 0 && nextRank < curRank) {
+        return 'Order status can only move forward.';
+      }
+      if (status == OrderStatus.completed &&
+          current.status != OrderStatus.delivered &&
+          current.status != OrderStatus.completed) {
+        return 'Order must be delivered before marking completed.';
+      }
     }
 
     final note = (customNote != null && customNote.trim().isNotEmpty)
@@ -4326,7 +4572,7 @@ function doPost(e) {
           .collection('seller_orders')
           .doc(updated.id)
           .set(updated.toMap(), SetOptions(merge: true))
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('seller order status', e));
     }
 
     // Release pending earnings → available balance upon completion
@@ -4363,20 +4609,47 @@ function doPost(e) {
                   'sellerBalance': FieldValue.increment(net),
                   'sellerTotalEarned': FieldValue.increment(net),
                 }, SetOptions(merge: true))
-                .catchError((_) {}),
+                .catchError((Object e) => _handleFirestoreError('seller balance release', e)),
           );
         }
       }
     }
 
-    // Mirror latest tracking note onto parent shopper order
+    // Mirror tracking note onto parent shopper order without letting one
+    // seller falsely advance another unshipped seller's portion of the order.
     final pIdx = _orders.indexWhere((o) => o.id == current.parentOrderId);
     if (pIdx >= 0) {
       final parent = _orders[pIdx];
+      final activeSiblings = _sellerOrders
+          .where(
+            (so) =>
+                so.parentOrderId == current.parentOrderId &&
+                so.payoutStatus != 'reversed',
+          )
+          .toList();
+      var nextParentStatus = status;
+      if (activeSiblings.length > 1) {
+        final ranked = activeSiblings
+            .where((so) => _fulfillmentRank(so.status) >= 0)
+            .toList();
+        if (ranked.isNotEmpty) {
+          ranked.sort(
+            (a, b) =>
+                _fulfillmentRank(a.status).compareTo(_fulfillmentRank(b.status)),
+          );
+          nextParentStatus = ranked.first.status;
+        } else {
+          nextParentStatus = parent.status;
+        }
+      }
       final updatedParent = parent.copyWith(
-        status: status,
-        trackingNumber: updated.trackingNumber,
-        estimatedDelivery: updated.estimatedDelivery,
+        status: nextParentStatus,
+        trackingNumber: activeSiblings.length <= 1
+            ? updated.trackingNumber
+            : parent.trackingNumber,
+        estimatedDelivery: activeSiblings.length <= 1
+            ? updated.estimatedDelivery
+            : parent.estimatedDelivery,
         history: [
           ...parent.history,
           OrderStatusEvent(
@@ -4393,7 +4666,7 @@ function doPost(e) {
               .collection('orders')
               .doc(parent.id)
               .set(updatedParent.toMap(), SetOptions(merge: true))
-              .catchError((_) {}),
+              .catchError((Object e) => _handleFirestoreError('parent order status', e)),
         );
       }
       _sendRemotePush(
@@ -4428,7 +4701,7 @@ function doPost(e) {
               .collection('seller_orders')
               .doc(so.id)
               .set(updated.toMap(), SetOptions(merge: true))
-              .catchError((_) {}),
+              .catchError((Object e) => _handleFirestoreError('seller order reversal', e)),
         );
       }
       if (!wasPaid && net > 0) {
@@ -4453,7 +4726,7 @@ function doPost(e) {
                 .collection('users')
                 .doc(so.sellerId)
                 .set({field: FieldValue.increment(-net)}, SetOptions(merge: true))
-                .catchError((_) {}),
+                .catchError((Object e) => _handleFirestoreError('seller balance reversal', e)),
           );
         }
       }
@@ -4482,7 +4755,7 @@ function doPost(e) {
           .collection('seller_orders')
           .doc(updated.id)
           .set({'codCashReceived': true, 'history': updated.history.map((e) => e.toMap()).toList()}, SetOptions(merge: true))
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('COD cash receipt', e));
     }
     notifyListeners();
   }
@@ -4556,7 +4829,7 @@ function doPost(e) {
           .collection('users')
           .doc(uid)
           .set({'bankVerified': verified}, SetOptions(merge: true))
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('bank verification', e));
     }
     _sendRemotePush(
       topic: PushNotificationService.userTopic(uid),
@@ -4596,9 +4869,88 @@ function doPost(e) {
             'payoutsOnHold': hold,
             'payoutHoldReason': cleanReason,
           }, SetOptions(merge: true))
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('payout hold status', e));
     }
     notifyListeners();
+  }
+
+  String _nextPayoutId() {
+    final suffix = _uuid.v4().substring(0, 4).toUpperCase();
+    return 'PAY-${1000 + (DateTime.now().millisecondsSinceEpoch % 8999)}-$suffix';
+  }
+
+  void _adjustSellerBalanceLocalAndRemote(String sellerId, double delta) {
+    if (delta == 0) return;
+    final uIdx = _allUsers.indexWhere((u) => u.uid == sellerId);
+    if (uIdx >= 0) {
+      _allUsers[uIdx] = _allUsers[uIdx].copyWith(
+        sellerBalance:
+            (_allUsers[uIdx].sellerBalance + delta).clamp(0.0, 9999999.0),
+      );
+    }
+    if (_currentUser?.uid == sellerId) {
+      _currentUser = _currentUser!.copyWith(
+        sellerBalance:
+            (_currentUser!.sellerBalance + delta).clamp(0.0, 9999999.0),
+      );
+    }
+    if (_firebaseReady) {
+      unawaited(
+        FirebaseFirestore.instance
+            .collection('users')
+            .doc(sellerId)
+            .set({
+              'sellerBalance': FieldValue.increment(delta),
+            }, SetOptions(merge: true))
+            .catchError((Object e) => _handleFirestoreError('seller balance', e)),
+      );
+    }
+  }
+
+  void _lockPayoutOrders(
+    String payoutId,
+    List<String> orderIds, {
+    required String payoutStatus,
+  }) {
+    for (final soId in orderIds) {
+      final i = _sellerOrders.indexWhere((x) => x.id == soId);
+      if (i >= 0) {
+        _sellerOrders[i] = _sellerOrders[i].copyWith(
+          payoutId: payoutId,
+          payoutStatus: payoutStatus,
+        );
+        if (_firebaseReady) {
+          unawaited(
+            FirebaseFirestore.instance
+                .collection('seller_orders')
+                .doc(soId)
+                .set({'payoutId': payoutId, 'payoutStatus': payoutStatus}, SetOptions(merge: true))
+                .catchError((Object e) => _handleFirestoreError('payout order lock', e)),
+          );
+        }
+      }
+    }
+  }
+
+  void _releasePayoutOrders(PayoutRequestModel current) {
+    for (final soId in current.orderIds) {
+      final sIdx = _sellerOrders.indexWhere((o) => o.id == soId);
+      if (sIdx >= 0 && _sellerOrders[sIdx].payoutId == current.id) {
+        _sellerOrders[sIdx] = _sellerOrders[sIdx].copyWith(
+          clearPayoutId: true,
+          payoutStatus: 'available',
+        );
+        if (_firebaseReady) {
+          unawaited(
+            FirebaseFirestore.instance
+                .collection('seller_orders')
+                .doc(soId)
+                .set({'payoutId': null, 'payoutStatus': 'available'}, SetOptions(merge: true))
+                .catchError((Object e) => _handleFirestoreError('payout order release', e)),
+          );
+        }
+      }
+    }
   }
 
   /// Creates weekly payout batches for all eligible sellers with verified bank
@@ -4625,14 +4977,51 @@ function doPost(e) {
         0,
         (s, o) => s + (o.sellerNetPaise > 0 ? o.sellerNetPaise : (o.sellerNetAmount * 100).round()),
       );
+      final grossPoolPaise =
+          ordersPaise > 0 ? ordersPaise : (seller.sellerBalance * 100).round();
       final adjPaise = negAdjustments.fold<int>(0, (s, o) => s + o.adjustmentPaise);
-      final netPaise = ordersPaise > 0
-          ? (ordersPaise + adjPaise).clamp(0, ordersPaise)
-          : ((seller.sellerBalance * 100).round() + adjPaise).clamp(0, 999999900);
-      if (netPaise <= 0) continue;
+      final netPaise = (grossPoolPaise + adjPaise).clamp(0, grossPoolPaise);
+      final absorbedAdjPaise = grossPoolPaise - netPaise;
 
-      final payoutId =
-          'PAY-${1000 + ((DateTime.now().millisecondsSinceEpoch + created) % 8999)}';
+      // Consume ONLY the negative adjustment amount absorbed by this run;
+      // any leftover negative balance carries forward to next week's payout.
+      var remainingToAbsorb = absorbedAdjPaise;
+      for (final adj in negAdjustments) {
+        if (remainingToAbsorb <= 0) break;
+        final i = _sellerOrders.indexWhere((x) => x.id == adj.id);
+        if (i < 0) continue;
+        final availAdj = -_sellerOrders[i].adjustmentPaise;
+        if (availAdj <= 0) continue;
+        final take = availAdj < remainingToAbsorb ? availAdj : remainingToAbsorb;
+        final nextAdjPaise = _sellerOrders[i].adjustmentPaise + take;
+        remainingToAbsorb -= take;
+        _sellerOrders[i] = _sellerOrders[i].copyWith(adjustmentPaise: nextAdjPaise);
+        if (_firebaseReady) {
+          unawaited(
+            FirebaseFirestore.instance
+                .collection('seller_orders')
+                .doc(adj.id)
+                .set({'adjustmentPaise': nextAdjPaise}, SetOptions(merge: true))
+                .catchError((Object e) => _handleFirestoreError('seller adjustment', e)),
+          );
+        }
+      }
+
+      if (netPaise <= 0) {
+        // Negative adjustments fully absorbed this week's eligible orders.
+        if (eligibleOrders.isNotEmpty) {
+          _lockPayoutOrders(
+            'ADJ-SETTLED',
+            eligibleOrders.map((o) => o.id).toList(),
+            payoutStatus: 'paid',
+          );
+          _adjustSellerBalanceLocalAndRemote(seller.uid, -(ordersPaise / 100.0));
+        }
+        continue;
+      }
+
+      final payoutId = _nextPayoutId();
+      final orderIds = eligibleOrders.map((o) => o.id).toList();
       final req = PayoutRequestModel(
         id: payoutId,
         sellerId: seller.uid,
@@ -4644,70 +5033,25 @@ function doPost(e) {
             ? '${seller.bankHolderName} • ${seller.maskedBankAccount} (${seller.bankIfsc})'
             : seller.sellerUpiOrBank,
         status: PayoutStatus.pending,
-        orderIds: eligibleOrders.map((o) => o.id).toList(),
-        adjustmentPaise: adjPaise,
+        orderIds: orderIds,
+        adjustmentPaise: -absorbedAdjPaise,
         createdAt: DateTime.now(),
       );
       _payoutRequests.insert(0, req);
 
-      // Stamp payoutId on every included order so it can NEVER be paid twice!
-      for (final eo in eligibleOrders) {
-        final i = _sellerOrders.indexWhere((x) => x.id == eo.id);
-        if (i >= 0) {
-          _sellerOrders[i] = _sellerOrders[i].copyWith(
-            payoutId: payoutId,
-            payoutStatus: 'paid',
-          );
-          if (_firebaseReady) {
-            unawaited(
-              FirebaseFirestore.instance
-                  .collection('seller_orders')
-                  .doc(eo.id)
-                  .set({'payoutId': payoutId, 'payoutStatus': 'paid'}, SetOptions(merge: true))
-                  .catchError((_) {}),
-            );
-          }
-        }
-      }
-      // Clear consumed negative adjustments
-      for (final adj in negAdjustments) {
-        final i = _sellerOrders.indexWhere((x) => x.id == adj.id);
-        if (i >= 0) {
-          _sellerOrders[i] = _sellerOrders[i].copyWith(adjustmentPaise: 0);
-          if (_firebaseReady) {
-            unawaited(
-              FirebaseFirestore.instance
-                  .collection('seller_orders')
-                  .doc(adj.id)
-                  .set({'adjustmentPaise': 0}, SetOptions(merge: true))
-                  .catchError((_) {}),
-            );
-          }
-        }
-      }
+      // Lock included orders as 'pending' until Admin confirms bank transfer
+      // (markPayoutPaid flips them to 'paid'; reject/fail returns to 'available').
+      _lockPayoutOrders(payoutId, orderIds, payoutStatus: 'pending');
 
-      final uIdx = _allUsers.indexWhere((u) => u.uid == seller.uid);
       final deduct = (ordersPaise > 0 ? ordersPaise : netPaise) / 100.0;
-      if (uIdx >= 0) {
-        _allUsers[uIdx] = _allUsers[uIdx].copyWith(
-          sellerBalance:
-              (_allUsers[uIdx].sellerBalance - deduct).clamp(0.0, 9999999.0),
-        );
-      }
+      _adjustSellerBalanceLocalAndRemote(seller.uid, -deduct);
       if (_firebaseReady) {
         unawaited(
           FirebaseFirestore.instance
               .collection('payout_requests')
               .doc(req.id)
               .set(req.toMap())
-              .catchError((_) {}),
-        );
-        unawaited(
-          FirebaseFirestore.instance
-              .collection('users')
-              .doc(seller.uid)
-              .set({'sellerBalance': FieldValue.increment(-deduct)}, SetOptions(merge: true))
-              .catchError((_) {}),
+              .catchError((Object e) => _handleFirestoreError('payout batch', e)),
         );
       }
       created++;
@@ -4740,7 +5084,7 @@ function doPost(e) {
       return 'Enter a valid UPI ID or bank account detail.';
     }
 
-    final reqId = 'PAY-${1000 + (DateTime.now().millisecondsSinceEpoch % 8999)}';
+    final reqId = _nextPayoutId();
     final unpaidAvailable = _sellerOrders
         .where(
           (o) =>
@@ -4749,6 +5093,7 @@ function doPost(e) {
               o.payoutId == null,
         )
         .toList();
+    final orderIds = unpaidAvailable.map((o) => o.id).toList();
     final req = PayoutRequestModel(
       id: reqId,
       sellerId: user.uid,
@@ -4759,10 +5104,13 @@ function doPost(e) {
           ? '${user.bankHolderName} • ${user.maskedBankAccount} (${user.bankIfsc})'
           : upiOrBank.trim(),
       status: PayoutStatus.pending,
-      orderIds: unpaidAvailable.map((o) => o.id).toList(),
+      orderIds: orderIds,
       createdAt: DateTime.now(),
     );
     _payoutRequests.insert(0, req);
+
+    // Lock included orders so weekly payout batches cannot double-pay them.
+    _lockPayoutOrders(reqId, orderIds, payoutStatus: 'pending');
 
     await updateUserProfile(
       user.copyWith(
@@ -4776,7 +5124,7 @@ function doPost(e) {
           .collection('payout_requests')
           .doc(req.id)
           .set(req.toMap())
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('payout request', e));
     }
     _sendRemotePush(
       topic: PushNotificationService.topicAdmin,
@@ -4808,12 +5156,13 @@ function doPost(e) {
       paidAt: DateTime.now(),
     );
     _payoutRequests[idx] = updated;
+    _lockPayoutOrders(requestId, current.orderIds, payoutStatus: 'paid');
     if (_firebaseReady) {
       await FirebaseFirestore.instance
           .collection('payout_requests')
           .doc(requestId)
           .set(updated.toMap(), SetOptions(merge: true))
-          .catchError((_) {});
+          .catchError((Object e) => _handleFirestoreError('payout paid status', e));
     }
     _sendRemotePush(
       topic: PushNotificationService.userTopic(current.sellerId),
@@ -4844,51 +5193,14 @@ function doPost(e) {
     _payoutRequests[idx] = updated;
 
     // Release payoutId on included orders so they can be retried cleanly
-    for (final soId in current.orderIds) {
-      final sIdx = _sellerOrders.indexWhere((o) => o.id == soId);
-      if (sIdx >= 0 && _sellerOrders[sIdx].payoutId == requestId) {
-        _sellerOrders[sIdx] = _sellerOrders[sIdx].copyWith(
-          clearPayoutId: true,
-          payoutStatus: 'available',
-        );
-        if (_firebaseReady) {
-          unawaited(
-            FirebaseFirestore.instance
-                .collection('seller_orders')
-                .doc(soId)
-                .set({'payoutId': null, 'payoutStatus': 'available'}, SetOptions(merge: true))
-                .catchError((_) {}),
-          );
-        }
-      }
-    }
-
-    final uIdx = _allUsers.indexWhere((u) => u.uid == current.sellerId);
-    if (uIdx >= 0) {
-      _allUsers[uIdx] = _allUsers[uIdx].copyWith(
-        sellerBalance: _allUsers[uIdx].sellerBalance + current.amount,
-      );
-    }
-    if (_currentUser?.uid == current.sellerId) {
-      _currentUser = _currentUser!.copyWith(
-        sellerBalance: _currentUser!.sellerBalance + current.amount,
-      );
-    }
+    _releasePayoutOrders(current);
+    _adjustSellerBalanceLocalAndRemote(current.sellerId, current.amount);
     if (_firebaseReady) {
       await FirebaseFirestore.instance
           .collection('payout_requests')
           .doc(requestId)
           .set(updated.toMap(), SetOptions(merge: true))
-          .catchError((_) {});
-      unawaited(
-        FirebaseFirestore.instance
-            .collection('users')
-            .doc(current.sellerId)
-            .set({
-              'sellerBalance': FieldValue.increment(current.amount),
-            }, SetOptions(merge: true))
-            .catchError((_) {}),
-      );
+          .catchError((Object e) => _handleFirestoreError('payout failed status', e));
     }
     _sendRemotePush(
       topic: PushNotificationService.userTopic(current.sellerId),
@@ -4904,19 +5216,8 @@ function doPost(e) {
     if (idx < 0) return;
     final current = _payoutRequests[idx];
     if (current.status != PayoutStatus.failed) return;
-    final uIdx = _allUsers.indexWhere((u) => u.uid == current.sellerId);
-    if (uIdx >= 0) {
-      _allUsers[uIdx] = _allUsers[uIdx].copyWith(
-        sellerBalance:
-            (_allUsers[uIdx].sellerBalance - current.amount).clamp(0.0, 9999999.0),
-      );
-    }
-    if (_currentUser?.uid == current.sellerId) {
-      _currentUser = _currentUser!.copyWith(
-        sellerBalance:
-            (_currentUser!.sellerBalance - current.amount).clamp(0.0, 9999999.0),
-      );
-    }
+    _adjustSellerBalanceLocalAndRemote(current.sellerId, -current.amount);
+    _lockPayoutOrders(requestId, current.orderIds, payoutStatus: 'paid');
     await markPayoutPaid(
       requestId,
       bankReference: bankReference,
@@ -4934,27 +5235,14 @@ function doPost(e) {
       adminNote: note.trim(),
     );
     _payoutRequests[idx] = updated;
+    _releasePayoutOrders(current);
+    _adjustSellerBalanceLocalAndRemote(current.sellerId, current.amount);
     if (_firebaseReady) {
       await FirebaseFirestore.instance
           .collection('payout_requests')
           .doc(requestId)
           .set(updated.toMap(), SetOptions(merge: true))
-          .catchError((_) {});
-      unawaited(
-        FirebaseFirestore.instance
-            .collection('users')
-            .doc(current.sellerId)
-            .set({
-              'sellerBalance': FieldValue.increment(current.amount),
-            }, SetOptions(merge: true))
-            .catchError((_) {}),
-      );
-    }
-    final uIdx = _allUsers.indexWhere((u) => u.uid == current.sellerId);
-    if (uIdx >= 0) {
-      _allUsers[uIdx] = _allUsers[uIdx].copyWith(
-        sellerBalance: _allUsers[uIdx].sellerBalance + current.amount,
-      );
+          .catchError((Object e) => _handleFirestoreError('payout rejection', e));
     }
     _sendRemotePush(
       topic: PushNotificationService.userTopic(current.sellerId),

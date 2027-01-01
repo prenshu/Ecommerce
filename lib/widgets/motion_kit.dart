@@ -894,12 +894,29 @@ class _SlidingPillNavBarState extends State<SlidingPillNavBar>
           const barHeight = 56.0;
           const baseVPad = 2.0;
 
-          final baseRow = _buildTabRow(
-            context: context,
-            tokens: tokens,
-            count: count,
-            magnifiedLayer: false,
-            lift: 0.0,
+          // Both rows are static during glides/drags: build ONCE and cache as
+          // GPU textures inside RepaintBoundary so 60/120fps frames only composite.
+          final baseRow = RepaintBoundary(
+            child: _buildTabRow(
+              context: context,
+              tokens: tokens,
+              count: count,
+              magnifiedLayer: false,
+              lift: 0.0,
+            ),
+          );
+          final magnifiedRow = RepaintBoundary(
+            child: SizedBox(
+              width: barW,
+              height: barHeight,
+              child: _buildTabRow(
+                context: context,
+                tokens: tokens,
+                count: count,
+                magnifiedLayer: true,
+                lift: 0.0,
+              ),
+            ),
           );
 
           return Listener(
@@ -959,14 +976,7 @@ class _SlidingPillNavBarState extends State<SlidingPillNavBar>
                           ? Colors.white.withValues(alpha: 0.16)
                           : Colors.white.withValues(alpha: 0.28);
                       final fillColor = Color.lerp(restingFill, glassFill, lift)!;
-
-                      final magnifiedRow = _buildTabRow(
-                        context: context,
-                        tokens: tokens,
-                        count: count,
-                        magnifiedLayer: true,
-                        lift: lift,
-                      );
+                      final tx = barW / 2 - centerX;
 
                       return Stack(
                         clipBehavior: Clip.none,
@@ -998,7 +1008,9 @@ class _SlidingPillNavBarState extends State<SlidingPillNavBar>
                                           shadowColor: Colors.black.withValues(
                                             alpha: (isDark ? 0.38 : 0.14) * lift,
                                           ),
-                                          blurSigma: 9 * lift,
+                                          // Fixed cached blur sigma avoids per-frame
+                                          // shader recompilation while alpha smoothly fades.
+                                          blurSigma: 8.0,
                                           offset: Offset(0, 4 * lift),
                                         )
                                       : null,
@@ -1031,20 +1043,20 @@ class _SlidingPillNavBarState extends State<SlidingPillNavBar>
                                           maxHeight: barHeight,
                                           minHeight: barHeight,
                                           alignment: Alignment.center,
-                                          child: Transform.scale(
-                                            scale: mag,
+                                          child: Transform(
                                             alignment: Alignment.center,
-                                            child: Transform.translate(
-                                              offset: Offset(
-                                                barW / 2 - centerX,
-                                                0,
-                                              ),
-                                              child: SizedBox(
-                                                width: barW,
-                                                height: barHeight,
-                                                child: magnifiedRow,
-                                              ),
-                                            ),
+                                            transform:
+                                                Matrix4.diagonal3Values(
+                                              mag,
+                                              mag,
+                                              1.0,
+                                            )..translateByDouble(
+                                                    tx,
+                                                    0.0,
+                                                    0.0,
+                                                    1.0,
+                                                  ),
+                                            child: magnifiedRow,
                                           ),
                                         ),
                                       ),

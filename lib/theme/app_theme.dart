@@ -9,6 +9,7 @@ enum StoreThemeStyle {
   sunsetBerry,
   peachBlushGradient,
   editorialMistGraffiti,
+  sageElegance,
 }
 
 enum GlassLevel {
@@ -89,6 +90,8 @@ extension StoreThemeStyleX on StoreThemeStyle {
         return 'Peach Blush Gradient';
       case StoreThemeStyle.editorialMistGraffiti:
         return 'Editorial Mist';
+      case StoreThemeStyle.sageElegance:
+        return 'Sage Elegance';
     }
   }
 
@@ -108,6 +111,8 @@ extension StoreThemeStyleX on StoreThemeStyle {
         return 'Soft Peach & Plum • Solid Cards, Bold Buy';
       case StoreThemeStyle.editorialMistGraffiti:
         return 'Minimalist Gradient • Subtle Street Graffiti';
+      case StoreThemeStyle.sageElegance:
+        return 'Premium Minimal Luxury • Sage & Champagne';
     }
   }
 
@@ -129,6 +134,8 @@ extension StoreThemeStyleX on StoreThemeStyle {
         return const Color(0xFFBE185D);
       case StoreThemeStyle.editorialMistGraffiti:
         return const Color(0xFF0F766E);
+      case StoreThemeStyle.sageElegance:
+        return const Color(0xFF68785A);
     }
   }
 
@@ -154,6 +161,13 @@ extension StoreThemeStyleX on StoreThemeStyle {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         );
+      case StoreThemeStyle.sageElegance:
+        return const LinearGradient(
+          colors: [Color(0xFF68785A), Color(0xFFA3AE8D), Color(0xFFC8B78F)],
+          stops: [0.0, 0.55, 1.0],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        );
       default:
         return null;
     }
@@ -175,6 +189,8 @@ extension StoreThemeStyleX on StoreThemeStyle {
         return const Color(0xFFFFF1E6);
       case StoreThemeStyle.editorialMistGraffiti:
         return const Color(0xFFF7F8F5);
+      case StoreThemeStyle.sageElegance:
+        return const Color(0xFFF7F8F3);
     }
   }
 }
@@ -805,6 +821,56 @@ class AppTheme {
           hasGraffitiBackdrop: true,
           glassLevel: glassLevel,
         );
+
+      case StoreThemeStyle.sageElegance:
+        if (isDark) {
+          return StoreThemeTokens(
+            style: StoreThemeStyle.sageElegance,
+            background: const Color(0xFF141A16),
+            surfaceCard: const Color(0xFF1C251E),
+            surfaceSubtle: const Color(0xFF252F27),
+            buyActionColor: const Color(0xFFB8C7A5),
+            buyActionForeground: const Color(0xFF141A16),
+            secondaryAccent: const Color(0xFFD5BD91),
+            textPrimary: const Color(0xFFEDF1E8),
+            textMuted: const Color(0xFFA6B09F),
+            ratingBadgeColor: const Color(0xFFE5BC61),
+            borderColor: const Color(0xFF3B493B),
+            borderWidth: 1,
+            hardShadowOffset: Offset.zero,
+            cardRadius: 16,
+            buttonRadius: 14,
+            glassColor: const Color(0x901C251E),
+            glassBorderColor: const Color(0x45B8C7A5),
+            glassHighlight: const Color(0x26D5BD91),
+            productImageStage: neutralStage,
+            preferSolidCards: true,
+            glassLevel: glassLevel,
+          );
+        }
+        return StoreThemeTokens(
+          style: StoreThemeStyle.sageElegance,
+          background: const Color(0xFFF7F8F3),
+          surfaceCard: const Color(0xFFFFFFFF),
+          surfaceSubtle: const Color(0xFFF0F2EA),
+          buyActionColor: const Color(0xFF68785A),
+          buyActionForeground: const Color(0xFFFFFFFF),
+          secondaryAccent: const Color(0xFFC8B78F),
+          textPrimary: const Color(0xFF202820),
+          textMuted: const Color(0xFF777E73),
+          ratingBadgeColor: const Color(0xFFD6A63C),
+          borderColor: const Color(0xFFDCE2D5),
+          borderWidth: 1,
+          hardShadowOffset: Offset.zero,
+          cardRadius: 16,
+          buttonRadius: 14,
+          glassColor: const Color(0xB8FFFFFF),
+          glassBorderColor: const Color(0xE8DCE2D5),
+          glassHighlight: const Color(0x28C8B78F),
+          productImageStage: neutralStage,
+          preferSolidCards: true,
+          glassLevel: glassLevel,
+        );
     }
   }
 
@@ -845,6 +911,9 @@ class AppTheme {
         case StoreThemeStyle.editorialMistGraffiti:
           fontFamily = GoogleFonts.spaceGrotesk().fontFamily;
           break;
+        case StoreThemeStyle.sageElegance:
+          fontFamily = GoogleFonts.manrope().fontFamily;
+          break;
       }
     } catch (_) {
       fontFamily = null;
@@ -862,8 +931,12 @@ class AppTheme {
       onPrimary: t.buyActionForeground,
       secondary: t.secondaryAccent,
       onSecondary: isDark ? Colors.black : Colors.white,
-      error: const Color(0xFFEF4444),
-      onError: Colors.white,
+      error: style == StoreThemeStyle.sageElegance
+          ? (isDark ? const Color(0xFFF08080) : const Color(0xFFC44747))
+          : const Color(0xFFEF4444),
+      onError: style == StoreThemeStyle.sageElegance && isDark
+          ? const Color(0xFF141A16)
+          : Colors.white,
       surface: t.surfaceCard,
       onSurface: t.textPrimary,
     );
