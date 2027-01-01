@@ -228,7 +228,12 @@ class ProductCardSkeleton extends StatelessWidget {
   }
 }
 
-/// Tactile toggle switch with elastic squash-and-stretch thumb physics.
+/// iOS 26-style Liquid Glass toggle switch used across the entire app.
+///
+/// Features the signature wide pill thumb at rest that inflates taller than
+/// the track into a crystal-clear translucent glass lens while pressed or
+/// dragged, revealing the theme-colored track right underneath — keeping all
+/// of SnapMart's exact theme colors (`tokens.buyActionColor`).
 class SquashSwitch extends StatefulWidget {
   const SquashSwitch({
     super.key,
@@ -245,40 +250,75 @@ class SquashSwitch extends StatefulWidget {
 
 class _SquashSwitchState extends State<SquashSwitch>
     with TickerProviderStateMixin {
-  late final AnimationController _ctrl;
-  late final AnimationController _pressCtrl;
+  late final AnimationController _slideCtrl;
+  late final AnimationController _liftCtrl;
+  bool _dragging = false;
+  bool _pressed = false;
+  double _dragStartVal = 0.0;
+  double _dragStartX = 0.0;
+  int? _activePointer;
+  final ValueNotifier<int> _paintTick = ValueNotifier<int>(0);
+
+  static const double _trackW = 62.0;
+  static const double _trackH = 29.0;
+  static const double _pad = 2.5;
+  static const double _restThumbW = 36.0;
+  static const double _restThumbH = _trackH - _pad * 2; // 24.0
+  static const double _innerW = _trackW - _pad * 2; // 57.0
 
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(
+    _slideCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 360),
+      duration: const Duration(milliseconds: 240),
       value: widget.value ? 1.0 : 0.0,
     );
-    _pressCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 140),
-      value: 0.0,
-    );
+    _liftCtrl = AnimationController.unbounded(vsync: this, value: 0.0);
   }
 
   @override
   void didUpdateWidget(covariant SquashSwitch oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.value != widget.value) {
-      if (widget.value) {
-        _ctrl.forward();
-      } else {
-        _ctrl.reverse();
+    if (oldWidget.value != widget.value && !_dragging) {
+      final target = widget.value ? 1.0 : 0.0;
+      _slideCtrl.animateTo(
+        target,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
+      if (!_pressed) {
+        _pulseTapLift();
       }
     }
   }
 
+  Future<void> _pulseTapLift() async {
+    if (!mounted) return;
+    await _liftCtrl.animateWith(
+      SpringSimulation(
+        const SpringDescription(mass: 0.9, stiffness: 640.0, damping: 30.0),
+        _liftCtrl.value,
+        0.92,
+        0.0,
+      ),
+    );
+    if (!mounted || _pressed || _dragging) return;
+    await _liftCtrl.animateWith(
+      SpringSimulation(
+        const SpringDescription(mass: 0.9, stiffness: 460.0, damping: 26.0),
+        _liftCtrl.value,
+        0.0,
+        0.0,
+      ),
+    );
+  }
+
   @override
   void dispose() {
-    _ctrl.dispose();
-    _pressCtrl.dispose();
+    _slideCtrl.dispose();
+    _liftCtrl.dispose();
+    _paintTick.dispose();
     super.dispose();
   }
 
@@ -286,115 +326,214 @@ class _SquashSwitchState extends State<SquashSwitch>
     final cb = widget.onChanged;
     if (cb == null) return;
     HapticFeedback.selectionClick();
-    cb(!widget.value);
+    final next = !widget.value;
+    _slideCtrl.animateTo(
+      next ? 1.0 : 0.0,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+    );
+    cb(next);
+  }
+
+  void _onPointerDown(PointerDownEvent e) {
+    if (widget.onChanged == null || _activePointer != null) return;
+    _activePointer = e.pointer;
+    _pressed = true;
+    _dragging = false;
+    _dragStartX = e.localPosition.dx;
+    _dragStartVal = _slideCtrl.value;
+    _liftCtrl.animateWith(
+      SpringSimulation(
+        const SpringDescription(mass: 0.9, stiffness: 620.0, damping: 29.0),
+        _liftCtrl.value,
+        1.0,
+        0.0,
+      ),
+    );
+  }
+
+  void _onPointerMove(PointerMoveEvent e) {
+    if (e.pointer != _activePointer || widget.onChanged == null) return;
+    final dx = e.localPosition.dx - _dragStartX;
+    if (dx.abs() > 4.0) {
+      _dragging = true;
+    }
+    if (_dragging) {
+      const travel = _innerW - _restThumbW;
+      _slideCtrl.value = (_dragStartVal + dx / travel).clamp(0.0, 1.0);
+      _paintTick.value++;
+    }
+  }
+
+  void _onPointerEnd(PointerEvent e, {required bool cancelled}) {
+    if (e.pointer != _activePointer) return;
+    _activePointer = null;
+    final wasDragging = _dragging;
+    final endVal = _slideCtrl.value;
+    _pressed = false;
+    _dragging = false;
+
+    _liftCtrl.animateWith(
+      SpringSimulation(
+        const SpringDescription(mass: 1.0, stiffness: 360.0, damping: 23.0),
+        _liftCtrl.value,
+        0.0,
+        -0.3,
+      ),
+    );
+
+    if (!cancelled && wasDragging && widget.onChanged != null) {
+      final next = endVal >= 0.5;
+      _slideCtrl.animateTo(
+        next ? 1.0 : 0.0,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+      if (next != widget.value) {
+        HapticFeedback.selectionClick();
+        widget.onChanged!(next);
+      }
+    } else if (!cancelled && !wasDragging) {
+      // Wait for GestureDetector.onTap to toggle cleanly without double-fire
+      _slideCtrl.animateTo(
+        widget.value ? 1.0 : 0.0,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.storeTokens;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final enabled = widget.onChanged != null;
     final activeTrack = tokens.buyActionColor;
-    final inactiveTrack = tokens.surfaceSubtle;
-    final offThumbColor = Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xFFE5E7EB)
-        : Colors.white;
-    final onThumbColor = tokens.buyActionForeground;
-
-    const trackW = 56.0;
-    const trackH = 32.0;
-    const pad = 3.0;
-    const baseThumb = trackH - pad * 2; // 26.0
-    const innerW = trackW - pad * 2; // 50.0
+    final inactiveTrack = isDark
+        ? Colors.white.withValues(alpha: 0.20)
+        : Colors.black.withValues(alpha: 0.14);
+    final merged = Listenable.merge([_slideCtrl, _liftCtrl, _paintTick]);
 
     return RepaintBoundary(
       child: Opacity(
         opacity: enabled ? 1.0 : 0.45,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: enabled ? (_) => _pressCtrl.forward() : null,
-          onTapUp: enabled ? (_) => _pressCtrl.reverse() : null,
-          onTapCancel: enabled ? () => _pressCtrl.reverse() : null,
-          onTap: enabled ? _handleToggle : null,
-          child: Semantics(
-            toggled: widget.value,
-            enabled: enabled,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: AnimatedBuilder(
-                animation: Listenable.merge([_ctrl, _pressCtrl]),
-                builder: (_, _) {
-                  // Smooth S-curve slide progress (0 = off, 1 = on)
-                  final slideT = Curves.easeInOutCubic.transform(_ctrl.value);
-                  // Noticeable bell-shaped squash impulse peaking mid-slide + press boost
-                  final slidePulse = math.sin(_ctrl.value * math.pi);
-                  final pressT = Curves.easeOutCubic.transform(_pressCtrl.value);
-                  final stretch = (slidePulse * 0.56) + (pressT * 0.34);
+        child: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: enabled ? _onPointerDown : null,
+          onPointerMove: enabled ? _onPointerMove : null,
+          onPointerUp: enabled ? (e) => _onPointerEnd(e, cancelled: false) : null,
+          onPointerCancel:
+              enabled ? (e) => _onPointerEnd(e, cancelled: true) : null,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: enabled ? _handleToggle : null,
+            child: Semantics(
+              toggled: widget.value,
+              enabled: enabled,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+                child: AnimatedBuilder(
+                  animation: merged,
+                  builder: (_, _) {
+                    final slideT =
+                        Curves.easeInOutCubic.transform(_slideCtrl.value);
+                    final liftRaw = _liftCtrl.value;
+                    final lift = liftRaw.clamp(0.0, 1.0);
 
-                  final thumbW =
-                      (baseThumb * (1 + stretch)).clamp(baseThumb, innerW - 6);
-                  final thumbH =
-                      (baseThumb * (1 - stretch * 0.28)).clamp(17.5, baseThumb);
+                    // Signature iOS 26 thumb swell: wide pill expands taller
+                    // & wider, breaking cleanly above & below the track edge.
+                    final thumbW = (_restThumbW + 7.0 * liftRaw)
+                        .clamp(_restThumbW - 2.0, _restThumbW + 10.0);
+                    final thumbH = (_restThumbH + 14.0 * liftRaw)
+                        .clamp(_restThumbH - 2.0, _restThumbH + 18.0);
 
-                  // Compute exact x so the pill expands smoothly from its leading edge
-                  final travel = innerW - thumbW;
-                  final x = travel * slideT;
-                  final y = (baseThumb - thumbH) / 2;
+                    // Keep thumb centered on its rest endpoint while inflating
+                    const restTravel = _innerW - _restThumbW;
+                    final restCenterX =
+                        _pad + _restThumbW / 2 + restTravel * slideT;
+                    final x = restCenterX - thumbW / 2;
+                    final y = (_trackH - thumbH) / 2;
 
-                  final trackColor =
-                      Color.lerp(inactiveTrack, activeTrack, slideT)!;
-                  final borderColor = tokens.isBrutalist
-                      ? tokens.borderColor
-                      : Color.lerp(tokens.borderColor, activeTrack, slideT)!;
-                  final thumbColor =
-                      Color.lerp(offThumbColor, onThumbColor, slideT)!;
+                    final trackColor =
+                        Color.lerp(inactiveTrack, activeTrack, slideT)!;
 
-                  return Container(
-                    width: trackW,
-                    height: trackH,
-                    padding: const EdgeInsets.all(pad),
-                    decoration: BoxDecoration(
-                      color: trackColor,
-                      borderRadius: BorderRadius.circular(trackH / 2),
-                      border: Border.all(
-                        color: borderColor,
-                        width: tokens.isBrutalist ? 2 : 1,
-                      ),
-                    ),
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Transform.translate(
-                          offset: Offset(x, y),
-                          child: Container(
-                            width: thumbW,
-                            height: thumbH,
-                            decoration: BoxDecoration(
-                              color: thumbColor,
-                              borderRadius: BorderRadius.circular(thumbH / 2),
-                              border: tokens.isBrutalist
-                                  ? Border.all(
-                                      color: tokens.borderColor,
-                                      width: 1.5,
-                                    )
-                                  : null,
-                              boxShadow: tokens.isBrutalist
-                                  ? null
-                                  : [
-                                      BoxShadow(
-                                        color: Colors.black.withValues(
-                                          alpha: 0.20,
-                                        ),
-                                        blurRadius: 6,
-                                        offset: const Offset(0, 2),
-                                      ),
-                                    ],
+                    // Morph thumb from crisp white (rest) -> clear Liquid Glass
+                    // magnifying droplet (pressed/sliding) showing track beneath!
+                    final restThumbFill = isDark
+                        ? const Color(0xFFF3F4F6)
+                        : Colors.white;
+                    final glassThumbFill = isDark
+                        ? Colors.white.withValues(alpha: 0.18)
+                        : Colors.white.withValues(alpha: 0.34);
+                    final thumbFill =
+                        Color.lerp(restThumbFill, glassThumbFill, lift)!;
+
+                    return SizedBox(
+                      width: _trackW,
+                      height: _trackH,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          // Stadium track (keeps exact SnapMart theme accent!)
+                          Positioned.fill(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: trackColor,
+                                borderRadius:
+                                    BorderRadius.circular(_trackH / 2),
+                                border: tokens.isBrutalist
+                                    ? Border.all(
+                                        color: tokens.borderColor,
+                                        width: 2,
+                                      )
+                                    : null,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
+                          // Wide pill / floating Liquid Glass magnifying thumb
+                          Positioned(
+                            left: x,
+                            top: y,
+                            width: thumbW,
+                            height: thumbH,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: thumbFill,
+                                borderRadius:
+                                    BorderRadius.circular(thumbH / 2),
+                                border: tokens.isBrutalist
+                                    ? Border.all(
+                                        color: tokens.borderColor,
+                                        width: 1.5,
+                                      )
+                                    : null,
+                                boxShadow: tokens.isBrutalist
+                                    ? null
+                                    : [
+                                        BoxShadow(
+                                          color: Colors.black.withValues(
+                                            alpha: 0.18 + 0.10 * lift,
+                                          ),
+                                          blurRadius: 5.0 + 9.0 * lift,
+                                          spreadRadius: -0.5,
+                                          offset: Offset(0, 1.5 + 2.5 * lift),
+                                        ),
+                                      ],
+                              ),
+                              child: CustomPaint(
+                                foregroundPainter: _LiquidGlassLensPainter(
+                                  radius: thumbH / 2,
+                                  intensity: 0.18 + 0.82 * lift,
+                                  isDark: isDark,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
           ),
@@ -428,6 +567,8 @@ class SquashSwitchListTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onChanged != null;
+    // Only touching or dragging the SquashSwitch button itself toggles the row;
+    // tapping the title/subtitle text will never accidentally flip the switch.
     return ListTile(
       dense: dense,
       enabled: enabled,
@@ -436,12 +577,6 @@ class SquashSwitchListTile extends StatelessWidget {
       title: title,
       subtitle: subtitle,
       trailing: SquashSwitch(value: value, onChanged: onChanged),
-      onTap: enabled
-          ? () {
-              HapticFeedback.selectionClick();
-              onChanged!(!value);
-            }
-          : null,
     );
   }
 }

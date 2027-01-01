@@ -1173,29 +1173,48 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Builder(
-                  builder: (toggleCtx) => SquashSwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    secondary: Icon(
-                      state.isDarkMode
-                          ? Icons.dark_mode_rounded
-                          : Icons.light_mode_rounded,
-                    ),
-                    title: const Text(
-                      'Dark Mode',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    subtitle: Text(
-                      state.isDarkMode
-                          ? 'Sleek dark surface active'
-                          : 'Clean light mode active',
-                      style: TextStyle(fontSize: 12, color: tokens.textMuted),
-                    ),
-                    value: state.isDarkMode,
-                    onChanged: (v) => ThemeRevealScope.toggleWithReveal(
-                      originContext: toggleCtx,
-                      toggleTheme: () => state.toggleDarkMode(v),
-                    ),
-                  ),
+                  builder: (toggleCtx) {
+                    final visualDark =
+                        Theme.of(toggleCtx).brightness == Brightness.dark;
+                    return SquashSwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      secondary: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 180),
+                        child: Icon(
+                          visualDark
+                              ? Icons.dark_mode_rounded
+                              : Icons.light_mode_rounded,
+                          key: ValueKey(visualDark),
+                        ),
+                      ),
+                      title: const Text(
+                        'Dark Mode',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 180),
+                        layoutBuilder: (current, previous) => Stack(
+                          alignment: Alignment.centerLeft,
+                          children: [...previous, ?current],
+                        ),
+                        child: Text(
+                          visualDark
+                              ? 'Sleek dark surface active'
+                              : 'Clean light mode active',
+                          key: ValueKey(visualDark),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: tokens.textMuted,
+                          ),
+                        ),
+                      ),
+                      value: state.isDarkMode,
+                      onChanged: (v) => ThemeRevealScope.toggleWithReveal(
+                        originContext: toggleCtx,
+                        toggleTheme: () => state.toggleDarkMode(v),
+                      ),
+                    );
+                  },
                 ),
                 const Divider(),
                 const SizedBox(height: 4),

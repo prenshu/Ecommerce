@@ -1614,4 +1614,67 @@ void main() {
       expect(selected, 4);
     },
   );
+
+  testWidgets(
+    'SquashSwitch swells into Liquid Glass thumb on drag, toggles cleanly, and supports tap',
+    (tester) async {
+      var val = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.buildTheme(StoreThemeStyle.softMinimalistClay, false),
+          home: Scaffold(
+            body: Center(
+              child: StatefulBuilder(
+                builder: (_, setState) => SquashSwitch(
+                  value: val,
+                  onChanged: (next) => setState(() => val = next),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Tap toggles ON cleanly
+      await tester.tap(find.byType(SquashSwitch));
+      await tester.pumpAndSettle();
+      expect(val, isTrue);
+
+      // Drag left toggles OFF cleanly
+      final rect = tester.getRect(find.byType(SquashSwitch));
+      final g = await tester.startGesture(Offset(rect.right - 12, rect.center.dy));
+      await tester.pump(const Duration(milliseconds: 100));
+      await g.moveBy(const Offset(-36, 0));
+      await tester.pump(const Duration(milliseconds: 80));
+      await g.up();
+      await tester.pumpAndSettle();
+      expect(val, isFalse);
+
+      // Inside SquashSwitchListTile, tapping the text label MUST NOT toggle
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.buildTheme(StoreThemeStyle.softMinimalistClay, false),
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (_, setState) => SquashSwitchListTile(
+                title: const Text('Dark Mode'),
+                value: val,
+                onChanged: (next) => setState(() => val = next),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dark Mode'));
+      await tester.pumpAndSettle();
+      expect(val, isFalse);
+
+      // Tapping the switch button itself toggles cleanly
+      await tester.tap(find.byType(SquashSwitch));
+      await tester.pumpAndSettle();
+      expect(val, isTrue);
+    },
+  );
 }
